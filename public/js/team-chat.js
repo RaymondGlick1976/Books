@@ -12,6 +12,10 @@
   const MAX_FILES = 5;
   const MAX_FILE_BYTES = 20 * 1024 * 1024;
   const BUCKET = 'Uploads';
+  const MAX_VOICE_SECONDS = 180;
+  // Formats a browser can record, most widely playable first (mp4 plays on iPhone and everything else)
+  const VOICE_TYPES = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
+  const VOICE_EXT = { 'audio/mp4': 'm4a', 'audio/webm': 'webm', 'audio/ogg': 'ogg' };
 
   function injectStyles() {
     if (document.getElementById('team-chat-styles')) return;
@@ -40,6 +44,12 @@
       .tc-input { width: 100%; min-height: 64px; resize: vertical; }
       .tc-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .tc-row .form-select { flex: 1 1 200px; max-width: 320px; }
+      .tc-row .ss-wrap { flex: 1 1 240px; max-width: 360px; }
+      .tc-row .ss-list { top: auto; bottom: calc(100% + 2px); }
+      .tc-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--color-text-muted); }
+      .tc-voice audio { height: 36px; max-width: 100%; }
+      .tc-chip.tc-chip-voice { border-radius: var(--radius-md); padding: 4px 6px 4px 10px; }
+      .tc-rec { color: var(--color-danger); font-size: 13px; font-weight: 600; }
       .tc-hint { font-size: 12px; color: var(--color-text-muted); margin-right: auto; }
       .tc-pending { display: flex; flex-wrap: wrap; gap: 6px; }
       .tc-chip { font-size: 12px; border: 1px solid var(--color-border); border-radius: 999px; padding: 2px 4px 2px 10px; background: #fff; display: inline-flex; align-items: center; gap: 4px; }
@@ -116,6 +126,23 @@
     }).join('');
   }
 
+  function fmtDuration(seconds) {
+    const s = Math.max(0, Math.round(Number(seconds) || 0));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function isVoice(f) {
+    return !!f && (f.kind === 'voice' || String(f.type || '').startsWith('audio/'));
+  }
+
+  function voiceMimeType() {
+    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
+    for (const t of VOICE_TYPES) {
+      try { if (MediaRecorder.isTypeSupported(t)) return t; } catch (e) { /* try the next one */ }
+    }
+    return '';  // recorder exists but reports no known type: let the browser pick
+  }
+
   function snippet(text, max) {
     const s = String(text || '').replace(/\s+/g, ' ').trim();
     return s.length > max ? s.slice(0, max - 1) + '…' : s;
@@ -137,6 +164,13 @@
     let destroyed = false;
     let menuItems = [];
     let menuIndex = 0;
+    let recorder = null;      // active MediaRecorder while a voice note is being recorded
+    let recStream = null;
+    let recChunks = [];
+    let recStartedAt = 0;
+    let recTimer = null;
+    let recDiscard = false;
+    const canRecord = voiceMimeType() !== null;
 
     container.innerHTML = `
       <div class="tc-wrap">
@@ -148,6 +182,9 @@
           <div class="tc-row">
             ${opts.showDealPicker ? '<select class="form-select tc-job"><option value="">No deal</option></select>' : ''}
             <span class="tc-hint">Enter to send · Shift+Enter for a new line</span>
+            <span class="tc-rec" style="display:none;"></span>
+            <button type="button" class="btn btn-secondary btn-sm tc-rec-cancel" style="display:none;">Cancel</button>
+            ${canRecord ? '<button type="button" class="btn btn-secondary btn-sm tc-mic">🎤 Voice</button>' : ''}
             <input type="file" class="tc-file-input" multiple style="display:none;">
             <button type="button" class="btn btn-secondary btn-sm tc-attach">📎 Attach file</button>
             <button type="button" class="btn btn-primary btn-sm tc-send">Send</button>
@@ -162,6 +199,9 @@
     const fileInput = container.querySelector('.tc-file-input');
     const sendBtn = container.querySelector('.tc-send');
     const jobSel = container.querySelector('.tc-job');
+    const micBtn = container.querySelector('.tc-mic');
+    const recLabel = container.querySelector('.tc-rec');
+    const recCancelBtn = container.querySelector('.tc-rec-cancel');
 
     // ---------- Loading ----------
 
@@ -177,6 +217,10 @@
             const label = [j.name, j.customers?.name].filter(Boolean).join(' · ');
             return `<option value="${esc(j.id)}">${esc(label)}</option>`;
           }).join('');
+          // Type-to-search instead of scrolling the whole list (same control the quote builder uses)
+          if (typeof window.makeSearchable === 'function') {
+            window.makeSearchable(jobSel, { placeholder: 'Tag a deal: type to search…' });
+          }
         }
       }
     }
@@ -249,10 +293,16 @@
             ? `<a class="tc-deal" href="/admin/pipeline.html?deal=${esc(m.job_id)}" title="Open this deal">${esc(label)}</a>`
             : `<span class="tc-deal">${esc(label)}</span>`;
         }
-        const files = Array.isArray(m.attachments) ? m.attachments : [];
-        const filesHtml = files.length ? '<div class="tc-files">' + files.map(f =>
+        const attachments = Array.isArray(m.attachments) ? m.attachments : [];
+        const voices = attachments.filter(isVoice);
+        const files = attachments.filter(f => !isVoice(f));
+        const voiceHtml = voices.map(f =>
+          `<div class="tc-voice"><audio controls preload="none" src="${esc(f.url)}"></audio>` +
+          `<span>${f.kind === 'voice' ? '🎤 Voice note' : '🎵 ' + esc(f.name || 'Audio')}${f.duration ? ' · ' + esc(fmtDuration(f.duration)) : ''}</span></div>`
+        ).join('');
+        const filesHtml = voiceHtml + (files.length ? '<div class="tc-files">' + files.map(f =>
           `<a class="tc-file" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer" title="${esc(fmtSize(f.size))}">📎 ${esc(f.name || 'File')}</a>`
-        ).join('') + '</div>' : '';
+        ).join('') + '</div>' : '');
         const del = (mine || canDeleteAny)
           ? `<button type="button" class="tc-del" data-del="${esc(m.id)}" title="Delete note">×</button>` : '';
         return `
@@ -270,9 +320,89 @@
     }
 
     function renderPending() {
-      pendingEl.innerHTML = pendingFiles.map((f, i) =>
-        `<span class="tc-chip">📎 ${esc(f.name)} (${esc(fmtSize(f.size))})<button type="button" data-remove="${i}" title="Remove">×</button></span>`
+      pendingEl.innerHTML = pendingFiles.map((f, i) => f._voice
+        ? `<span class="tc-chip tc-chip-voice">🎤 ${esc(fmtDuration(f._duration))} <audio controls preload="metadata" src="${esc(f._previewUrl)}" style="height:32px;max-width:220px;"></audio><button type="button" data-remove="${i}" title="Remove">×</button></span>`
+        : `<span class="tc-chip">📎 ${esc(f.name)} (${esc(fmtSize(f.size))})<button type="button" data-remove="${i}" title="Remove">×</button></span>`
       ).join('');
+    }
+
+    function releasePreviews(files) {
+      files.forEach(f => { if (f._previewUrl) { try { URL.revokeObjectURL(f._previewUrl); } catch (e) { /* ignore */ } } });
+    }
+
+    // ---------- Voice notes ----------
+
+    function stopRecStream() {
+      if (recStream) { recStream.getTracks().forEach(t => t.stop()); recStream = null; }
+      clearInterval(recTimer);
+      recTimer = null;
+    }
+
+    function setRecUi(on) {
+      if (!micBtn) return;
+      micBtn.textContent = on ? '■ Stop' : '🎤 Voice';
+      micBtn.classList.toggle('btn-danger', on);
+      micBtn.classList.toggle('btn-secondary', !on);
+      recLabel.style.display = on ? '' : 'none';
+      recCancelBtn.style.display = on ? '' : 'none';
+      if (on) recLabel.textContent = '● Recording 0:00';
+    }
+
+    async function startRecording() {
+      if (recorder) return;
+      if (pendingFiles.length >= MAX_FILES) { showToast(`Up to ${MAX_FILES} files per note`, 'error'); return; }
+      try {
+        recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        showToast('Microphone is blocked. Allow microphone access for this site to record a voice note.', 'error');
+        return;
+      }
+      if (destroyed) { stopRecStream(); return; }
+      const mime = voiceMimeType();
+      try {
+        recorder = mime ? new MediaRecorder(recStream, { mimeType: mime }) : new MediaRecorder(recStream);
+      } catch (err) {
+        stopRecStream();
+        showToast('This browser cannot record voice notes', 'error');
+        return;
+      }
+      recChunks = [];
+      recDiscard = false;
+      recStartedAt = Date.now();
+      const active = recorder;
+      active.addEventListener('dataavailable', e => { if (e.data && e.data.size) recChunks.push(e.data); });
+      active.addEventListener('stop', () => {
+        const seconds = (Date.now() - recStartedAt) / 1000;
+        const type = (active.mimeType || mime || 'audio/webm').split(';')[0];
+        const chunks = recChunks;
+        recorder = null;
+        recChunks = [];
+        stopRecStream();
+        if (destroyed) return;
+        setRecUi(false);
+        if (recDiscard) return;
+        const blob = new Blob(chunks, { type });
+        if (!blob.size || seconds < 0.5) { showToast('Voice note was too short', 'error'); return; }
+        const file = new File([blob], `Voice note.${VOICE_EXT[type] || 'webm'}`, { type });
+        file._voice = true;
+        file._duration = Math.max(1, Math.round(seconds));
+        file._previewUrl = URL.createObjectURL(blob);
+        pendingFiles.push(file);
+        renderPending();
+      });
+      active.start();
+      setRecUi(true);
+      recTimer = setInterval(() => {
+        const elapsed = (Date.now() - recStartedAt) / 1000;
+        recLabel.textContent = '● Recording ' + fmtDuration(elapsed);
+        if (elapsed >= MAX_VOICE_SECONDS) stopRecording(false);
+      }, 250);
+    }
+
+    function stopRecording(discard) {
+      if (!recorder) return;
+      recDiscard = !!discard;
+      try { recorder.stop(); } catch (e) { recorder = null; stopRecStream(); setRecUi(false); }
     }
 
     // ---------- @mention menu ----------
@@ -324,7 +454,9 @@
           throw new Error(`Could not upload ${file.name}: ${error.message}`);
         }
         const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
-        uploaded.push({ name: file.name, url: data.publicUrl, path, size: file.size, type: file.type || '' });
+        const entry = { name: file.name, url: data.publicUrl, path, size: file.size, type: file.type || '' };
+        if (file._voice) { entry.kind = 'voice'; entry.duration = file._duration; }
+        uploaded.push(entry);
       }
       return uploaded;
     }
@@ -359,6 +491,7 @@
 
     async function send() {
       if (sending) return;
+      if (recorder) { showToast('Stop the recording first, then send', 'error'); return; }
       const body = inputEl.value.trim();
       if (!body && !pendingFiles.length) return;
       if (!me.id) { showToast('Log in again to post a note', 'error'); return; }
@@ -382,6 +515,7 @@
           throw error;
         }
         inputEl.value = '';
+        releasePreviews(pendingFiles);
         pendingFiles = [];
         renderPending();
         if (jobSel) jobSel.value = '';
@@ -453,9 +587,13 @@
     pendingEl.addEventListener('click', e => {
       const btn = e.target.closest('[data-remove]');
       if (!btn) return;
-      pendingFiles.splice(Number(btn.dataset.remove), 1);
+      releasePreviews(pendingFiles.splice(Number(btn.dataset.remove), 1));
       renderPending();
     });
+    if (micBtn) {
+      micBtn.addEventListener('click', () => { if (recorder) stopRecording(false); else startRecording(); });
+      recCancelBtn.addEventListener('click', () => stopRecording(true));
+    }
     sendBtn.addEventListener('click', send);
 
     const onVisible = () => { if (!document.hidden) refresh(); };
@@ -469,6 +607,9 @@
       hasDraft: () => !!inputEl.value.trim() || pendingFiles.length > 0,
       destroy() {
         destroyed = true;
+        if (recorder) stopRecording(true);
+        stopRecStream();
+        releasePreviews(pendingFiles);
         clearInterval(timer);
         document.removeEventListener('visibilitychange', onVisible);
         container.innerHTML = '';
@@ -476,5 +617,5 @@
     };
   }
 
-  window.TeamChat = { mount, _test: { findMentions, renderBody, mentionRegex, fmtSize, snippet } };
+  window.TeamChat = { mount, _test: { findMentions, renderBody, mentionRegex, fmtSize, snippet, fmtDuration, isVoice } };
 })();
