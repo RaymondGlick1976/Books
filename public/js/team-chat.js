@@ -45,6 +45,7 @@
       .tc-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .tc-row .form-select { flex: 1 1 200px; max-width: 320px; }
       .tc-row .ss-wrap { flex: 1 1 240px; max-width: 360px; }
+      .tc-row .form-select.tc-mention-pick { flex: 0 1 170px; max-width: 200px; }
       .tc-row .ss-list { top: auto; bottom: calc(100% + 2px); }
       .tc-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--color-text-muted); }
       .tc-voice audio { height: 36px; max-width: 100%; }
@@ -181,6 +182,7 @@
           <div class="tc-pending"></div>
           <div class="tc-row">
             ${opts.showDealPicker ? '<select class="form-select tc-job"><option value="">No deal</option></select>' : ''}
+            <select class="form-select tc-mention-pick" title="Tag someone so they get a to-do and a text"><option value="">@ Tag someone…</option></select>
             <span class="tc-hint">Enter to send · Shift+Enter for a new line</span>
             <span class="tc-rec" style="display:none;"></span>
             <button type="button" class="btn btn-secondary btn-sm tc-rec-cancel" style="display:none;">Cancel</button>
@@ -200,6 +202,7 @@
     const sendBtn = container.querySelector('.tc-send');
     const jobSel = container.querySelector('.tc-job');
     const micBtn = container.querySelector('.tc-mic');
+    const mentionSel = container.querySelector('.tc-mention-pick');
     const recLabel = container.querySelector('.tc-rec');
     const recCancelBtn = container.querySelector('.tc-rec-cancel');
 
@@ -209,6 +212,11 @@
       const supabase = await app.waitForSupabase();
       const { data: userRows } = await supabase.from('app_users').select('id, name').eq('is_active', true).order('name');
       users = userRows || [];
+      const others = users.filter(u => u.id !== me.id);
+      mentionSel.innerHTML = '<option value="">@ Tag someone…</option>'
+        + (others.length > 1 ? '<option value="__all__">Everyone</option>' : '')
+        + others.map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('');
+      mentionSel.style.display = others.length ? '' : 'none';
       if (!opts.jobId) {
         const { data: jobRows } = await supabase.from('jobs').select('id, name, customers(name)').order('name').limit(1000);
         (jobRows || []).forEach(j => { jobsById[j.id] = j; });
@@ -438,6 +446,19 @@
       menuEl.style.display = 'none';
     }
 
+    // Tag from the dropdown: adds "@Name" to the note, exactly as if it had been typed
+    function tagFromDropdown(value) {
+      const picked = value === '__all__' ? users.filter(u => u.id !== me.id) : users.filter(u => u.id === value);
+      const already = findMentions(inputEl.value, users);
+      const tags = picked.filter(u => !already.includes(u.id)).map(u => '@' + u.name);
+      if (tags.length) {
+        const text = inputEl.value;
+        inputEl.value = text + (text && !/\s$/.test(text) ? ' ' : '') + tags.join(' ') + ' ';
+      }
+      inputEl.focus();
+      inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+    }
+
     // ---------- Sending ----------
 
     async function uploadFiles(supabase) {
@@ -595,6 +616,10 @@
       recCancelBtn.addEventListener('click', () => stopRecording(true));
     }
     sendBtn.addEventListener('click', send);
+    mentionSel.addEventListener('change', () => {
+      if (mentionSel.value) tagFromDropdown(mentionSel.value);
+      mentionSel.value = '';
+    });
 
     const onVisible = () => { if (!document.hidden) refresh(); };
     document.addEventListener('visibilitychange', onVisible);
