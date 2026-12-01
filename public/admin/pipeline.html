@@ -20,7 +20,7 @@
     .column-total { font-size: 0.75rem; font-weight: 600; color: var(--color-primary); white-space: nowrap; }
     .column-count { background: var(--color-bg); color: var(--color-text-muted); font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 10px; }
     .column-content { flex: 1; overflow-y: auto; padding: var(--space-sm); }
-    .deal-card { background: white; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-md); margin-bottom: var(--space-sm); cursor: grab; transition: all 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+    .deal-card { touch-action: manipulation; background: white; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-md); margin-bottom: var(--space-sm); cursor: grab; transition: all 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
     .deal-card:hover { border-color: var(--color-primary); box-shadow: 0 2px 8px rgba(56, 87, 26, 0.15); }
     .deal-card.dragging { opacity: 0.5; cursor: grabbing; }
     .deal-card-title { font-weight: 600; font-size: 0.875rem; color: var(--color-text); margin-bottom: 4px; }
@@ -941,10 +941,14 @@
       
       // Touch events for iPad/mobile
       let touchStartX, touchStartY, touchGhost = null, longPressTimer = null, isDragging = false;
+      // On touch screens a card opens on a double tap, so scrolling the board can't open one by accident
+      let touchMoved = false, lastTapAt = 0, lastTouchEndAt = 0;
+      const DOUBLE_TAP_MS = 400;
       
       card.addEventListener('touchstart', (e) => {
         touchStartX = e.touches[0].clientX;
         touchStartY = e.touches[0].clientY;
+        touchMoved = false;
         
         // Long press to start drag (300ms)
         longPressTimer = setTimeout(() => {
@@ -973,6 +977,7 @@
         // Cancel long press if moved too much before it triggered
         if (!isDragging && (moveX > 10 || moveY > 10)) {
           clearTimeout(longPressTimer);
+          touchMoved = true; // finger is scrolling, not tapping
         }
         
         if (isDragging && touchGhost) {
@@ -992,6 +997,7 @@
       
       card.addEventListener('touchend', async (e) => {
         clearTimeout(longPressTimer);
+        lastTouchEndAt = Date.now();
         
         if (isDragging) {
           const touch = e.changedTouches[0];
@@ -1015,9 +1021,17 @@
           card.classList.remove('dragging');
           draggedDeal = null;
           isDragging = false;
-        } else {
-          // It was a tap, not a drag - open the view modal
+        } else if (touchMoved) {
+          // It was a scroll - never opens a card, and breaks any double tap in progress
+          lastTapAt = 0;
+        } else if (Date.now() - lastTapAt < DOUBLE_TAP_MS) {
+          // Second tap of a double tap - open the view modal
+          lastTapAt = 0;
+          if (e.cancelable) e.preventDefault(); // stop the tap also "clicking" whatever appears under the finger
           openDealView(deal);
+        } else {
+          // First tap - wait for a second one
+          lastTapAt = Date.now();
         }
       });
       
@@ -1035,8 +1049,9 @@
       
       // Desktop click (only if not using touch)
       card.addEventListener('click', (e) => {
-        // Only handle click if it wasn't a touch event
-        if (e.pointerType !== 'touch') {
+        // Only handle click if it wasn't a touch event. Browsers also send a click after a tap,
+        // and not all of them label it as touch, so ignore any click right after a touch.
+        if (e.pointerType !== 'touch' && Date.now() - lastTouchEndAt > 700) {
           openDealView(deal);
         }
       });
