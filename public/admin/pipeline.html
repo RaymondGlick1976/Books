@@ -435,6 +435,10 @@
           <div class="deal-view-section-title">Notes</div>
           <div id="deal-view-notes-content" style="white-space:pre-wrap;font-size:0.875rem;color:var(--color-text);"></div>
         </div>
+        <div id="deal-view-team-chat" class="deal-view-section">
+          <div class="deal-view-section-title">Team Chat</div>
+          <div id="deal-view-team-chat-content"></div>
+        </div>
         <div id="deal-view-chat" class="deal-view-section" style="display:none;">
           <div class="deal-view-section-title">Website chat</div>
           <div id="deal-view-chat-content" class="chat-transcript"></div>
@@ -585,6 +589,7 @@
   </div>
   
   <script src="/js/utils.js"></script>
+  <script src="/js/team-chat.js"></script>
   <script>
     let deals = [], stages = [], customers = [], quotes = [], invoices = [], appointments = [], appointmentTypes = [], eventTypes = [], dealEvents = [], emailTemplates = [], dealItemTypes = [], finishTypes = [];
     let currentDealEvents = [], currentDealItems = [], currentDealFinishes = [], currentPunchItems = [], draggedDeal = null;
@@ -603,6 +608,13 @@
       if (viewParam === 'calendar' || viewParam === 'list') {
         const btn = document.querySelector(`.view-toggle button[data-view="${viewParam}"]`);
         if (btn) btn.click();
+      }
+
+      // Open a deal directly, e.g. from a deal tag in Team Chat (/admin/pipeline.html?deal=<id>)
+      const dealParam = urlParams.get('deal');
+      if (dealParam) {
+        const linkedDeal = deals.find(d => d.id === dealParam);
+        if (linkedDeal) openDealView(linkedDeal);
       }
     }
     
@@ -1274,6 +1286,9 @@
         $('#deal-view-notes').style.display = 'none';
       }
 
+      // Team chat: internal notes tagged to this deal
+      mountDealTeamChat(deal);
+
       // Website chat (full transcript from internal_notes; hidden when empty)
       renderWebsiteChatSection(deal);
 
@@ -1426,7 +1441,25 @@
       openDealView(deal);
     }
 
-    function closeDealView() { $('#deal-view-modal').classList.remove('active'); }
+    function closeDealView() { $('#deal-view-modal').classList.remove('active'); unmountDealTeamChat(); }
+
+    // ---- Team chat on a deal ----
+    let dealTeamChat = null, dealTeamChatJobId = null;
+
+    function mountDealTeamChat(deal) {
+      // openDealView re-runs when a deal refreshes; keep the widget (and any half-typed note) if it is the same deal
+      if (dealTeamChat && dealTeamChatJobId === deal.id) return;
+      unmountDealTeamChat();
+      if (!window.TeamChat) return;
+      dealTeamChat = TeamChat.mount($('#deal-view-team-chat-content'), { jobId: deal.id, listHeight: '280px' });
+      dealTeamChatJobId = deal.id;
+    }
+
+    function unmountDealTeamChat() {
+      if (dealTeamChat) dealTeamChat.destroy();
+      dealTeamChat = null;
+      dealTeamChatJobId = null;
+    }
 
     function editFromView() {
       closeDealView();

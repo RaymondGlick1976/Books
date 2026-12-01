@@ -1207,3 +1207,77 @@ window.initMobileMenu = initMobileMenu;
     injectPrintSheetsNavItem();
   }
 })();
+
+// =============================================
+// TEAM CHAT NAV ITEM + UNREAD BADGE
+// =============================================
+(function () {
+  const POLL_MS = 30000;
+  let badge = null;
+
+  // Count notes from other people since this user last opened Team Chat
+  async function refreshChatBadge() {
+    if (!badge) return;
+    const me = getCurrentUser();
+    if (!me?.id) return;
+    try {
+      const supabase = await waitForSupabase();
+      const { data: read } = await supabase.from('chat_reads').select('last_read_at').eq('user_id', me.id).maybeSingle();
+      let query = supabase.from('chat_messages').select('id', { count: 'exact', head: true }).neq('user_id', me.id);
+      if (read?.last_read_at) query = query.gt('created_at', read.last_read_at);
+      const { count, error } = await query;
+      if (error) throw error;
+      badge.textContent = count > 99 ? '99+' : String(count || '');
+      badge.style.display = count ? 'inline-block' : 'none';
+    } catch (e) {
+      // Non-critical: never let the badge break a page
+      badge.style.display = 'none';
+    }
+  }
+
+  function injectTeamChatNavItem() {
+    if (!window.location.pathname.includes('/admin/')) return;
+    if (window.location.pathname.includes('/admin/login.html')) return;
+    if (!getCurrentUser()) return;
+
+    let link = document.querySelector('a.sidebar-nav-link[href="/admin/team-chat.html"]');
+    if (!link) {
+      const li = document.createElement('li');
+      li.className = 'sidebar-nav-item';
+      const isActive = window.location.pathname.includes('team-chat');
+      li.innerHTML = '<a href="/admin/team-chat.html" class="sidebar-nav-link' + (isActive ? ' active' : '') + '">'
+        + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
+        + '<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>'
+        + '</svg>Team Chat</a>';
+
+      // Insert after Today if present, otherwise at the top of the first nav list
+      const today = document.querySelector('a.sidebar-nav-link[href="/admin/today.html"]');
+      if (today) {
+        today.closest('li').after(li);
+      } else {
+        const navList = document.querySelector('ul.sidebar-nav');
+        if (!navList) return;
+        navList.prepend(li);
+      }
+      link = li.querySelector('a');
+    }
+
+    badge = document.createElement('span');
+    badge.className = 'chat-unread-badge';
+    badge.style.cssText = 'display:none;margin-left:auto;background:#dc2626;color:#fff;border-radius:999px;'
+      + 'font-size:11px;font-weight:700;line-height:1;padding:3px 7px;';
+    link.appendChild(badge);
+
+    refreshChatBadge();
+    setInterval(() => { if (!document.hidden) refreshChatBadge(); }, POLL_MS);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshChatBadge(); });
+  }
+
+  window.refreshChatBadge = refreshChatBadge;
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', injectTeamChatNavItem);
+  } else {
+    injectTeamChatNavItem();
+  }
+})();
