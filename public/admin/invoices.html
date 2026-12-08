@@ -75,6 +75,12 @@
     <main class="app-main">
       <header class="app-header">
         <h2>Invoices</h2>
+        <button type="button" id="new-invoice-btn" class="btn btn-primary" onclick="createNewInvoice()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          New Invoice
+        </button>
       </header>
       
       <div class="app-content">
@@ -138,6 +144,42 @@
     
     let invoices = [];
     
+    // Create a blank draft invoice (not linked to a quote) and open it in the editor
+    async function createNewInvoice() {
+      const btn = document.getElementById('new-invoice-btn');
+      btn.disabled = true;
+      try {
+        const supabase = await app.waitForSupabase();
+        const { data: invoiceNumber, error: numErr } = await supabase.rpc('generate_invoice_number');
+        if (numErr) throw numErr;
+
+        const { data: invoice, error } = await supabase
+          .from('invoices')
+          .insert({
+            invoice_number: invoiceNumber,
+            quote_id: null,
+            customer_id: null,
+            title: 'New Invoice',
+            status: 'draft',
+            subtotal: 0,
+            tax_rate: 0,
+            tax_amount: 0,
+            total: 0,
+            amount_due: 0,
+            due_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+          })
+          .select('id')
+          .single();
+        if (error) throw error;
+
+        window.location.href = `/admin/invoice-editor.html?id=${invoice.id}`;
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to create invoice: ' + err.message, 'error');
+        btn.disabled = false;
+      }
+    }
+
     async function loadInvoices() {
       try {
         const supabase = await app.waitForSupabase();
@@ -1330,6 +1372,11 @@
       const params = new URLSearchParams(window.location.search);
       const openId = params.get('id');
       if (openId) viewInvoice(openId);
+      if (params.get('new') === '1') {
+        // Arrived from the dashboard "New Invoice" button; clear the flag so Back/refresh doesn't create another
+        history.replaceState(null, '', window.location.pathname);
+        createNewInvoice();
+      }
     });
   </script>
 </body>
