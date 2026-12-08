@@ -170,7 +170,7 @@
         const row = createElement('tr');
         const qbIcon = invoice.qb_invoice_id ? `<span title="Synced to QuickBooks" style="color: var(--color-success); margin-right: 4px;">✓QB</span>` : '';
         row.innerHTML = `
-          <td><strong>${invoice.invoice_number}</strong></td>
+          <td><a href="#" onclick="viewInvoice('${invoice.id}'); return false;" style="color: var(--color-primary); font-weight: 600;" title="Open invoice details">${invoice.invoice_number}</a></td>
           <td>
             <div>${invoice.customers?.name || '—'}</div>
             <div class="text-sm text-muted">${invoice.customers?.email || ''}</div>
@@ -182,7 +182,7 @@
           <td><span class="badge badge-${invoice.status}">${invoice.status}</span> ${qbIcon}</td>
           <td>${invoice.due_date ? formatDate(invoice.due_date) : '—'}</td>
           <td class="table-actions">
-            <button class="btn btn-ghost btn-sm" onclick="viewInvoice('${invoice.id}')">View</button>
+            ${invoice.access_token ? `<a href="/portal/invoice.html?token=${invoice.access_token}" target="_blank" class="btn btn-ghost btn-sm" title="View as customer">View</a>` : `<button class="btn btn-ghost btn-sm" onclick="generateInvoiceToken('${invoice.id}')" title="View as customer">View</button>`}
             ${canSend ? `<a class="btn btn-ghost btn-sm" href="/admin/invoice-editor.html?id=${invoice.id}">Edit</a>` : ''}
             <button class="btn btn-ghost btn-sm" onclick="printInvoiceById('${invoice.id}')" title="Print">🖨️</button>
             ${canSend && invoice.status !== 'cancelled' ? `<button class="btn btn-ghost btn-sm" onclick="textInvoiceLink('${invoice.id}')" title="Text or copy customer link">💬</button>` : ''}
@@ -357,6 +357,20 @@
       const { error } = await supabase.from('invoice_line_items').insert(rows);
       if (error) throw error;
     }
+
+    // Create a customer link if the invoice has none, then open the customer view
+    window.generateInvoiceToken = async (id) => {
+      try {
+        const supabase = await app.waitForSupabase();
+        const token = Array.from(crypto.getRandomValues(new Uint8Array(32))).map(b => b.toString(16).padStart(2, '0')).join('');
+        const { error } = await supabase.from('invoices').update({ access_token: token }).eq('id', id);
+        if (error) throw error;
+        window.open(`/portal/invoice.html?token=${token}`, '_blank');
+        loadInvoices();
+      } catch (err) {
+        showToast('Failed to generate customer link: ' + err.message, 'error');
+      }
+    };
 
     window.viewInvoice = async (id) => {
       // Fetch fresh invoice data from DB to avoid stale cached totals
