@@ -182,7 +182,7 @@
           <div class="tc-pending"></div>
           <div class="tc-row">
             ${opts.showDealPicker ? '<select class="form-select tc-job"><option value="">No deal</option></select>' : ''}
-            <select class="form-select tc-mention-pick" title="Tag someone so they get a to-do and a text"><option value="">@ Tag someone…</option></select>
+            <select class="form-select tc-mention-pick" title="Tag someone so they get a to-do"><option value="">@ Tag someone…</option></select>
             <span class="tc-hint">Enter to send · Shift+Enter for a new line</span>
             <span class="tc-rec" style="display:none;"></span>
             <button type="button" class="btn btn-secondary btn-sm tc-rec-cancel" style="display:none;">Cancel</button>
@@ -497,16 +497,6 @@
         if (error) console.error('Team chat to-do failed:', error);
       } catch (err) {
         console.error('Team chat to-do failed:', err);
-      }
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        await fetch('/.netlify/functions/chat-mention-alert', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (session?.access_token || '') },
-          body: JSON.stringify({ message_id: message.id })
-        });
-      } catch (err) {
-        console.error('Team chat text alert failed:', err);
       }
     }
 
