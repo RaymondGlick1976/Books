@@ -316,7 +316,8 @@
         }));
         
         // Land on the Deals Pipeline; users who can't see it go to the Dashboard
-        window.location.href = data.app_roles?.can_view_pipeline ? '/admin/pipeline.html' : '/admin/index.html';
+        await app.refreshStartupPage();
+        window.location.href = app.getStartupPath();
         
       } catch (err) {
         console.error('Login error:', err);
@@ -344,9 +345,8 @@
         // Signed in — proceed with the existing PIN-user flow
         const existingUser = localStorage.getItem('app_user');
         if (existingUser) {
-          let canViewPipeline = false;
-          try { canViewPipeline = !!JSON.parse(existingUser)?.permissions?.can_view_pipeline; } catch (e) { /* fall back to Dashboard */ }
-          window.location.href = canViewPipeline ? '/admin/pipeline.html' : '/admin/index.html';
+          await app.refreshStartupPage();
+          window.location.href = app.getStartupPath();
         } else {
           document.getElementById('user-list').style.display = 'block';
           loadUsers();
