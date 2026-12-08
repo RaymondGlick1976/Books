@@ -315,7 +315,7 @@
           }
         }));
         
-        // Land on the Deals Pipeline; users who can't see it go to the Dashboard
+        // Land on the page chosen in Settings → Startup Page (Today by default)
         await app.refreshStartupPage();
         window.location.href = app.getStartupPath();
         
