@@ -366,7 +366,7 @@
     
     window.markAccepted = async (quoteId) => {
       if (!hasPermission('can_accept_quotes')) { showToast('You do not have permission to accept quotes', 'error'); return; }
-      if (!confirm('Mark this quote as accepted?')) return;
+      if (!await confirm('Mark this quote as accepted?')) return;
       try {
         const supabase = await app.waitForSupabase();
         const { error } = await supabase.from('quotes').update({ status: 'accepted' }).eq('id', quoteId);
@@ -426,7 +426,7 @@
 
     window.createInvoice = async (quoteId) => {
       if (!hasPermission('can_convert_quotes')) { showToast('You do not have permission to convert quotes', 'error'); return; }
-      if (!confirm('Create an invoice from this quote?')) return;
+      if (!await confirm('Create an invoice from this quote?')) return;
 
       try {
         const supabase = await app.waitForSupabase();
@@ -587,7 +587,7 @@
     
     window.approveQuote = async (id) => {
       if (!hasPermission('can_accept_quotes')) { showToast('You do not have permission to accept quotes', 'error'); return; }
-      if (!confirm('Manually approve this quote? This will mark it as accepted.')) return;
+      if (!await confirm('Manually approve this quote? This will mark it as accepted.')) return;
       
       try {
         const supabase = await app.waitForSupabase();
@@ -608,7 +608,7 @@
     };
     
     window.archiveQuote = async (id) => {
-      if (!confirm('Archive this quote? It will be hidden from the default view.')) return;
+      if (!await confirm('Archive this quote? It will be hidden from the default view.')) return;
       
       try {
         const supabase = await app.waitForSupabase();
@@ -634,7 +634,7 @@
     window.deleteQuote = async (id) => {
       if (!hasPermission('can_delete')) { showToast('You do not have permission to delete quotes', 'error'); return; }
       const quote = quotes.find(q => q.id === id);
-      if (!confirm(`Permanently delete quote ${quote?.quote_number || ''}? This cannot be undone.`)) return;
+      if (!await confirm(`Permanently delete quote ${quote?.quote_number || ''}? This cannot be undone.`)) return;
       
       try {
         const supabase = await app.waitForSupabase();
