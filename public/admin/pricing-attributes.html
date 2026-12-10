@@ -312,7 +312,7 @@
       }
       
       async function deletePriceType(id) {
-        if (!confirm('Delete this price type?')) return;
+        if (!await confirm('Delete this price type?')) return;
         
         try {
           const supabase = await app.waitForSupabase();
@@ -691,7 +691,7 @@
         ? `This attribute is used in ${usageCount} catalog item(s). Deleting it will remove it from those items. Continue?`
         : 'Delete this attribute and all its options?';
       
-      if (!confirm(message)) return;
+      if (!await confirm(message)) return;
       
       try {
         const supabase = await app.waitForSupabase();
@@ -900,7 +900,7 @@
     }
     
     async function deleteOption(optionId) {
-      if (!confirm('Delete this option?')) return;
+      if (!await confirm('Delete this option?')) return;
       
       try {
         const supabase = await app.waitForSupabase();

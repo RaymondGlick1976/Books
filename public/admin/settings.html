@@ -1736,7 +1736,7 @@
     };
     
     window.deleteLeadSource = async (id) => {
-      if (!confirm('Delete this lead source?')) return;
+      if (!await confirm('Delete this lead source?')) return;
       
       try {
         const supabase = await app.waitForSupabase();
@@ -1954,7 +1954,7 @@
     };
     
     window.deleteAppointmentType = async (id) => {
-      if (!confirm('Delete this appointment type?')) return;
+      if (!await confirm('Delete this appointment type?')) return;
       
       try {
         const supabase = await app.waitForSupabase();
@@ -2604,7 +2604,7 @@
     };
     
     window.deleteEventType = async (id) => {
-      if (!confirm('Delete this scheduled date type?')) return;
+      if (!await confirm('Delete this scheduled date type?')) return;
       
       try {
         const supabase = await app.waitForSupabase();
@@ -2854,7 +2854,7 @@
         return;
       }
       
-      if (!confirm('Delete this user?')) return;
+      if (!await confirm('Delete this user?')) return;
       
       try {
         const supabase = await app.waitForSupabase();
@@ -3019,7 +3019,7 @@
         return;
       }
       
-      if (!confirm('Delete this role?')) return;
+      if (!await confirm('Delete this role?')) return;
       
       try {
         const supabase = await app.waitForSupabase();
@@ -3131,7 +3131,7 @@
     };
     
     window.deleteDealItemType = async (idx) => {
-      if (!confirm('Delete this deal item type?')) return;
+      if (!await confirm('Delete this deal item type?')) return;
       
       dealItemTypes.splice(idx, 1);
       renderDealItemTypes();
@@ -3239,7 +3239,7 @@
     };
     
     window.deleteFinishType = async (idx) => {
-      if (!confirm('Delete this finish type?')) return;
+      if (!await confirm('Delete this finish type?')) return;
       
       finishTypes.splice(idx, 1);
       renderFinishTypes();
@@ -3296,7 +3296,7 @@
     }
     
     async function disconnectQuickBooks() {
-      if (!confirm('Are you sure you want to disconnect QuickBooks? This won\'t affect data already synced.')) {
+      if (!await confirm('Are you sure you want to disconnect QuickBooks? This won\'t affect data already synced.')) {
         return;
       }
       
@@ -3404,7 +3404,7 @@
 
         const msg = `Sync ${appts.length} upcoming appointment${appts.length === 1 ? '' : 's'} to your Google Calendar?\n\n` +
                     `This creates events on your currently connected calendar. Any events already created on a previous calendar will remain there — delete them manually in Google Calendar if needed.`;
-        if (!confirm(msg)) return;
+        if (!await confirm(msg)) return;
 
         btn.disabled = true;
         let success = 0, failed = 0;
@@ -3453,7 +3453,7 @@
     }
 
     async function disconnectGoogleCalendar() {
-      if (!confirm('Are you sure you want to disconnect Google Calendar? Future appointments won\'t sync to your calendar.')) {
+      if (!await confirm('Are you sure you want to disconnect Google Calendar? Future appointments won\'t sync to your calendar.')) {
         return;
       }
 
@@ -3542,7 +3542,7 @@
     }
 
     async function disconnectGooglePhotos() {
-      if (!confirm('Are you sure you want to disconnect Google Photos?')) {
+      if (!await confirm('Are you sure you want to disconnect Google Photos?')) {
         return;
       }
 
@@ -3920,7 +3920,7 @@
     
     async function deletePaymentTemplate(id) {
       const template = paymentTemplates.find(t => t.id === id);
-      if (!confirm(`Delete "${template?.name}"? This cannot be undone.`)) return;
+      if (!await confirm(`Delete "${template?.name}"? This cannot be undone.`)) return;
       
       try {
         const supabase = await app.waitForSupabase();
