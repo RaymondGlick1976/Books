@@ -2142,8 +2142,8 @@
           const isSqft = catPricingType === 'sqft' || pricingType === 'sqft';
           const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
           const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
-          const showQty = selectedOpt && pricingType !== 'percentage' && !isSqft;
-          const showDims = selectedOpt && isSqft && pricingType !== 'percentage';
+          const showQty = selectedOpt && pricingType !== 'percentage' && pricingType !== 'rate' && !isSqft;
+          const showDims = selectedOpt && isSqft && pricingType !== 'percentage' && pricingType !== 'rate';
           const lineTotal = selectedOpt ? calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, isSqft ? ((inst.width || 0) * (inst.height || 0)) / 144 : inst.quantity, getPercentageBase(attributeInstances, currentBasePrice)) : 0;
 
           // Grid columns: select + price + (qty OR W+H) + total
@@ -2194,7 +2194,7 @@
                 </div>
                 ${selectedOpt ? `
                   <div>
-                    <label class="form-label text-sm">${pricingType === 'percentage' ? '%' : '$/unit'}</label>
+                    <label class="form-label text-sm">${pricingType === 'percentage' ? '%' : pricingType === 'rate' ? '$/sq ft' : '$/unit'}</label>
                     <input type="number" class="form-input attr-unit-price" data-idx="${idx}" value="${effectiveUnitPrice}" min="0" step="0.01" style="font-size: 0.875rem;">
                   </div>
                 ` : ''}
@@ -2754,7 +2754,7 @@
       (instances || []).forEach(inst => {
         if (!inst.attr?.counts_as_base_price) return;
         const opt = inst.attr.options?.find(o => o.id === inst.optionId);
-        if (!opt || (opt.pricing_type || 'each') === 'percentage') return;
+        if (!opt || (opt.pricing_type || 'each') === 'percentage' || opt.pricing_type === 'rate') return;
         const unit = (inst.unitPriceOverride !== null && inst.unitPriceOverride !== undefined)
           ? parseFloat(inst.unitPriceOverride) || 0
           : optDefaultPrice(opt, instances);
@@ -2767,6 +2767,7 @@
     }
 
     function calculateAttributeLineTotalWithPrice(unitPrice, pricingType, quantity, basePrice) {
+      if (pricingType === 'rate') return 0; // rate reference only (e.g. Wood type): drives other lines, adds nothing itself
       if (pricingType === 'percentage') {
         return basePrice * (unitPrice / 100);
       }
@@ -2830,8 +2831,8 @@
           const isSqft = catPricingType === 'sqft' || pricingType === 'sqft';
           const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
           const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
-          const showQty = selectedOpt && pricingType !== 'percentage' && !isSqft;
-          const showDims = selectedOpt && isSqft && pricingType !== 'percentage';
+          const showQty = selectedOpt && pricingType !== 'percentage' && pricingType !== 'rate' && !isSqft;
+          const showDims = selectedOpt && isSqft && pricingType !== 'percentage' && pricingType !== 'rate';
           const lineTotal = selectedOpt ? calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, isSqft ? ((inst.width || 0) * (inst.height || 0)) / 144 : inst.quantity, getPercentageBase(attributeInstances, currentBasePrice)) : 0;
 
           // For sqft (showDims): select spans full width, then $/unit + W + H + Total on next row
@@ -2881,7 +2882,7 @@
                 </div>
                 ${selectedOpt ? `
                   <div>
-                    <label class="form-label text-sm">${pricingType === 'percentage' ? '%' : '$/unit'}</label>
+                    <label class="form-label text-sm">${pricingType === 'percentage' ? '%' : pricingType === 'rate' ? '$/sq ft' : '$/unit'}</label>
                     <input type="number" class="form-input attr-unit-price" data-idx="${idx}" value="${effectiveUnitPrice}" min="0" step="0.01" style="font-size: 0.875rem;">
                   </div>
                 ` : ''}
@@ -3425,7 +3426,9 @@
             const lineTotal = sel.line_total || 0;
 
             const publicTag = sel.hidden ? ' <span style="color: var(--color-warning);">(hidden from customer)</span>' : sel.is_public ? ' <span style="color: var(--color-success);">(customer selectable)</span>' : '';
-            if (pricingType === 'percentage') {
+            if (pricingType === 'rate') {
+              return `${sel.attribute_name}: ${sel.option_name}${publicTag} (rate ${formatCurrency(sel.unit_price)}/sq ft)`;
+            } else if (pricingType === 'percentage') {
               return `${sel.attribute_name}: ${sel.option_name}${publicTag} (${sel.unit_price}%) = ${formatCurrency(lineTotal)}`;
             } else if (catPricingType === 'sqft' && sel.width && sel.height) {
               return `${sel.attribute_name}: ${sel.option_name}${publicTag} (${sel.width}\u2033 × ${sel.height}\u2033 = ${((sel.width * sel.height) / 144).toFixed(2)} sq.ft. × ${formatCurrency(sel.unit_price)}) = ${formatCurrency(lineTotal)}`;
@@ -5574,8 +5577,8 @@
           const isSqft = catPricingType === 'sqft' || pricingType === 'sqft';
           const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
           const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
-          const showQty = selectedOpt && pricingType !== 'percentage' && !isSqft;
-          const showDims = selectedOpt && isSqft && pricingType !== 'percentage';
+          const showQty = selectedOpt && pricingType !== 'percentage' && pricingType !== 'rate' && !isSqft;
+          const showDims = selectedOpt && isSqft && pricingType !== 'percentage' && pricingType !== 'rate';
           const lineTotal = selectedOpt ? calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, isSqft ? ((inst.width || 0) * (inst.height || 0)) / 144 : inst.quantity, getPercentageBase(attributeInstances, currentBasePrice)) : 0;
 
           // For sqft (showDims): select spans full width, then $/unit + W + H + Total on next row
@@ -5625,7 +5628,7 @@
                 </div>
                 ${selectedOpt ? `
                   <div>
-                    <label class="form-label text-sm">${pricingType === 'percentage' ? '%' : '$/unit'}</label>
+                    <label class="form-label text-sm">${pricingType === 'percentage' ? '%' : pricingType === 'rate' ? '$/sq ft' : '$/unit'}</label>
                     <input type="number" class="form-input pkg-attr-unit-price" data-idx="${idx}" value="${effectiveUnitPrice}" min="0" step="0.01" style="font-size: 0.875rem;">
                   </div>
                 ` : ''}
