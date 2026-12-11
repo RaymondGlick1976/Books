@@ -1764,6 +1764,7 @@
 
         const groups = catalogFolders
           .filter(f => !state.libraryId || !f.library_id || f.library_id === state.libraryId)
+          .slice().sort((a, b) => ((a.sort_order || 0) - (b.sort_order || 0)) || String(a.name).localeCompare(String(b.name)))
           .map(f => ({ key: f.id, name: f.name, items: items.filter(i => i.folder_id === f.id) }));
         const known = new Set(groups.map(g => g.key));
         groups.push({ key: '__unfiled__', name: 'Other Items', items: items.filter(i => !i.folder_id || !known.has(i.folder_id)) });
@@ -1798,9 +1799,7 @@
         renderTree();
       });
 
-      // Open every folder by default so items are one click away
-      catalogFolders.forEach(f => state.open.add(f.id));
-      state.open.add('__unfiled__');
+      // Folders start closed; open one by clicking it
       renderCategories();
       renderTree();
 
@@ -1813,7 +1812,6 @@
         libSelect.value = def.id;
         libSelect.style.display = used.length > 1 ? '' : 'none';
         state.libraryId = def.id;
-        catalogFolders.forEach(f => state.open.add(f.id));
         renderCategories();
         renderTree();
       });

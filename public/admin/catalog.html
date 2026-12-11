@@ -1455,6 +1455,24 @@
       setTimeout(() => $('#rename-folder-input').focus(), 100);
     }
 
+    // Reorder top-level folders: renumber siblings 1..n in their current order, swap with the neighbour
+    async function moveFolder(folder, dir) {
+      const sibs = folders
+        .filter(f => f.library_id === folder.library_id && (f.parent_id || null) === (folder.parent_id || null))
+        .sort((a, b) => ((a.sort_order || 0) - (b.sort_order || 0)) || a.name.localeCompare(b.name));
+      const i = sibs.findIndex(f => f.id === folder.id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= sibs.length) return;
+      [sibs[i], sibs[j]] = [sibs[j], sibs[i]];
+      try {
+        const supabase = await app.waitForSupabase();
+        await Promise.all(sibs.map((f, idx) => supabase.from('library_folders').update({ sort_order: idx + 1 }).eq('id', f.id)));
+        await loadAll();
+      } catch (err) {
+        showToast('Failed to reorder folders: ' + err.message, 'error');
+      }
+    }
+
     async function deleteFolder(id) {
       const folderItems = items.filter(i => i.folder_id === id);
       const msg = folderItems.length > 0
@@ -1532,6 +1550,8 @@
       showCtxMenu(e.clientX, e.clientY, [
         { label: 'Add Item', action: () => createNewItem(folder.id) },
         { label: 'Rename', action: () => promptRenameFolder(folder) },
+        { label: 'Move Up', action: () => moveFolder(folder, -1) },
+        { label: 'Move Down', action: () => moveFolder(folder, 1) },
         { label: 'Delete Folder', action: () => deleteFolder(folder.id), danger: true }
       ]);
     }
