@@ -1013,9 +1013,10 @@
                 <label class="form-label">Quantity follows other lines</label>
                 <div style="display:flex;gap:var(--space-sm);">
                   <select class="form-select" id="opt-qty-src"><option value="">None (type the quantity)</option>${ruleAttrNames.map(n => `<option value="${escapeHtml(n)}" ${opt?.qty_source_attr === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select>
-                  <input type="number" class="form-input" id="opt-qty-div" value="${opt?.qty_divisor ?? ''}" step="0.01" min="0" placeholder="divide by" style="max-width:110px;">
+                  <select class="form-select" id="opt-qty-op" style="max-width:130px;"><option value="divide" ${(!opt?.rules?.qty_op || opt.rules.qty_op === 'divide') ? 'selected' : ''}>divide by</option><option value="multiply" ${opt?.rules?.qty_op === 'multiply' ? 'selected' : ''}>multiply by</option><option value="add" ${opt?.rules?.qty_op === 'add' ? 'selected' : ''}>add</option></select>
+                  <input type="number" class="form-input" id="opt-qty-div" value="${opt?.qty_divisor ?? ''}" step="0.01" min="0" placeholder="number" style="max-width:110px;">
                 </div>
-                <small class="text-muted">Quantity = total quantity of that attribute's lines, divided by the number (rounded up). E.g. installation = doors + drawer fronts.</small>
+                <small class="text-muted">Quantity = total quantity of that attribute's lines, then divided by (rounded up), multiplied by, or added to by the number. E.g. face frame sq ft = doors and drawer fronts x 3.</small>
               </div>
               <div>
                 <label class="form-label">Percentage of other lines</label>
@@ -1147,6 +1148,7 @@
         if (qtySrc) { data.qty_source_attr = qtySrc; data.qty_divisor = parseFloat($('#opt-qty-div').value) || 1; }
         else if (prevOpt && prevOpt.qty_source_attr) { data.qty_source_attr = null; data.qty_divisor = null; }
         const rules = {};
+        if (qtySrc && $('#opt-qty-op').value !== 'divide') rules.qty_op = $('#opt-qty-op').value;
         const picked = cls => [...document.querySelectorAll('.' + cls + ':checked')].map(c => c.value);
         if (picked('rule-pct').length) rules.percent_of = picked('rule-pct');
         if (picked('rule-only').length) rules.only_with = picked('rule-only');

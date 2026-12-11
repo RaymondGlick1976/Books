@@ -2741,8 +2741,11 @@
       const src = String(o.qty_source_attr).trim().toLowerCase();
       const total = (instances || []).filter(i => i !== inst && String(i.attr?.name || '').trim().toLowerCase() === src)
         .reduce((s, i) => s + (parseFloat(i.quantity) || 0), 0);
-      const div = parseFloat(o.qty_divisor) > 0 ? parseFloat(o.qty_divisor) : 1;
-      return Math.ceil(total / div);
+      const n = parseFloat(o.qty_divisor) > 0 ? parseFloat(o.qty_divisor) : 1;
+      const op = o.rules?.qty_op;
+      if (op === 'multiply') return Math.round(total * n * 100) / 100;
+      if (op === 'add') return Math.round((total + (parseFloat(o.qty_divisor) || 0)) * 100) / 100;
+      return Math.ceil(total / n);
     }
     function syncAutoQty(instances) {
       (instances || []).forEach(inst => {
