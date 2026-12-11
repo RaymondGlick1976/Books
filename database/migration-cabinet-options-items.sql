@@ -1,12 +1,13 @@
 -- Migration: optional "Cabinet Options" library items (each a stand-alone copy of a Cabinet Renovation piece,
--- so it can be quoted as an optional line item). Items link to the SAME live attributes and variables that
--- Cabinet Renovation uses, so rates stay in sync. Needs migration-fresh-cabinet-library.sql applied first.
+-- so it can be quoted as an optional line item). Each item gets its OWN copy of the attributes and variables
+-- that Cabinet Renovation uses (values copied now, edited independently afterwards). Anything made of wood
+-- also gets its own Wood type attribute. Needs migration-fresh-cabinet-library.sql applied first.
 -- Safe to re-run: items that already exist in the folder are skipped.
 SET search_path = public, extensions;
 
 DO $$
 DECLARE
-  lib uuid; fold uuid; ren uuid; rec record; it uuid;
+  lib uuid; fold uuid; ren uuid; rec record; it uuid; src record; new_attr uuid;
 BEGIN
   SELECT id INTO lib FROM libraries WHERE lower(name) = 'homestead cabinet design' LIMIT 1;
   SELECT id INTO ren FROM items_catalog WHERE name = 'Cabinet Renovation' AND NOT is_archived ORDER BY created_at DESC LIMIT 1;
@@ -35,10 +36,21 @@ BEGIN
     INSERT INTO items_catalog (name, description, library_id, folder_id, is_active, sort_order)
       VALUES (rec.nm, rec.descr, lib, fold, true, rec.n) RETURNING id INTO it;
 
-    -- link the same attributes Cabinet Renovation uses (same ids, same required flag and pricing type)
-    INSERT INTO catalog_item_attributes (item_id, attribute_id, is_required, sort_order, pricing_type)
-      SELECT it, cia.attribute_id, cia.is_required, cia.sort_order, cia.pricing_type
+    -- give this item its own copy of each attribute (and its variables) that Cabinet Renovation uses
+    FOR src IN
+      SELECT pa.*, cia.is_required AS c_req, cia.sort_order AS c_sort, cia.pricing_type AS c_ptype
       FROM catalog_item_attributes cia JOIN pricing_attributes pa ON pa.id = cia.attribute_id
-      WHERE cia.item_id = ren AND pa.name = ANY (rec.attrs);
+      WHERE cia.item_id = ren AND pa.name = ANY (rec.attrs)
+      ORDER BY cia.sort_order
+    LOOP
+      INSERT INTO pricing_attributes (name, description, is_active, sort_order, is_public, counts_as_base_price, default_markup_percentage)
+        VALUES (src.name, src.description, true, src.sort_order, src.is_public, src.counts_as_base_price, src.default_markup_percentage)
+        RETURNING id INTO new_attr;
+      INSERT INTO pricing_attribute_options (attribute_id, name, description, flat_adjustment, multiplier, is_default, sort_order, pricing_type, unit_price)
+        SELECT new_attr, name, description, flat_adjustment, multiplier, is_default, sort_order, pricing_type, unit_price
+        FROM pricing_attribute_options WHERE attribute_id = src.id;
+      INSERT INTO catalog_item_attributes (item_id, attribute_id, is_required, sort_order, pricing_type)
+        VALUES (it, new_attr, src.c_req, src.c_sort, src.c_ptype);
+    END LOOP;
   END LOOP;
 END $$;
