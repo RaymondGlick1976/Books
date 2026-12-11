@@ -309,7 +309,7 @@
           sb.from('job_stages').select('*').eq('is_active', true).order('sort_order'),
           sb.from('settings').select('key, value').in('key', ['company', 'branding'])
         ]);
-        stages = stRes.data || [];
+        stages = await app.decorateStageLabels(stRes.data || []);
         const map = Object.fromEntries((setRes.data || []).map(r => [r.key, r.value]));
         brand = EB.brandFromSettings(map.company, map.branding);
         await loadSequences();

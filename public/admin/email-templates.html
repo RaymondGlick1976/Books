@@ -228,7 +228,7 @@
           .from('job_stages')
           .select('*')
           .order('sort_order');
-        stages = stagesData || [];
+        stages = await app.decorateStageLabels(stagesData || []);
         
         // Load templates
         await loadTemplates();

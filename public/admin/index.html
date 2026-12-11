@@ -469,7 +469,7 @@
           supabase.from('settings').select('value').eq('key', 'dashboard').single()
         ]);
 
-        const stages = stagesRes.data;
+        const stages = await app.decorateStageLabels(stagesRes.data);
         const jobs = jobsRes.data;
         const visibleStages = dashRes.data?.value?.pipeline_stages || null;
 

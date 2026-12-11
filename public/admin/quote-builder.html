@@ -635,6 +635,11 @@
               <div class="card-body">
                 <input type="hidden" id="quote-deal-id" value="">
                 <div class="form-group">
+                  <label class="form-label">Pipeline *</label>
+                  <select id="quote-pipeline" class="form-select" style="max-width: 320px;"></select>
+                  <p class="form-help" style="margin-top: 4px;">Saving adds this quote to that pipeline as a deal.</p>
+                </div>
+                <div class="form-group">
                     <label class="form-label">Customer *</label>
                     <select id="customer-select" class="form-select" required>
                       <option value="">Select customer...</option>
@@ -897,6 +902,7 @@
   </div>
   
   <script src="/js/utils.js"></script>
+  <script src="/js/pipelines.js?v=1"></script>
   <script src="/js/searchable-select.js"></script>
   <script>makeSearchable(document.getElementById('customer-select'), { placeholder: 'Search customers by name or email...' });</script>
   <script>
@@ -975,6 +981,12 @@
       // For new quotes, need at least customer OR title to start autosaving
       if (!quoteId && !customerId && !title) {
         return; // Not enough data yet
+      }
+
+      // A pipeline is required before anything is saved
+      if (pipelineCount > 0 && !$('#quote-pipeline').value) {
+        updateSaveStatus('unsaved', 'Choose a pipeline to save');
+        return;
       }
       
       isSaving = true;
@@ -1193,6 +1205,7 @@
         // Save attachments - upload new files and sync database
         await saveAttachments(quoteId);
         
+        try { await syncQuotePipeline(savedQuote, null); } catch (e) { console.error(e); }
         isDirty = false;
         updateSaveStatus('saved', 'All changes saved');
         
@@ -1215,6 +1228,24 @@
     console.log('URL:', window.location.href);
     console.log('Parsed quoteId:', quoteId);
     console.log('Deal params:', { dealId, dealName, presetCustomerId });
+
+    // Pipeline picker (required when pipelines exist)
+    let pipelineCount = 0;
+    const pipelineReady = Pipelines.initSelect($('#quote-pipeline'), { dealId, quoteId })
+      .then(n => { pipelineCount = n; $('#quote-pipeline').addEventListener('change', () => { if (typeof markDirty === 'function') markDirty(); }); })
+      .catch(e => console.error('Pipeline list error:', e));
+    async function syncQuotePipeline(savedQuote, status) {
+      const pipelineId = $('#quote-pipeline').value;
+      if (!pipelineId || !quoteId) return;
+      const id = await Pipelines.syncDeal({
+        pipelineId, dealId: $('#quote-deal-id').value || null, quoteId,
+        name: savedQuote?.title || $('#quote-title').value.trim(),
+        customerId: savedQuote?.customer_id || $('#customer-select').value || null,
+        value: savedQuote?.total || null,
+        preferStage: status === 'sent' ? 'quote-sent' : null
+      });
+      if (id) $('#quote-deal-id').value = id;
+    }
     
     async function init() {
       // Always set up event listeners first
@@ -4460,6 +4491,14 @@
         isSaving = false;
         return;
       }
+
+      await pipelineReady;
+      if (pipelineCount > 0 && !$('#quote-pipeline').value) {
+        showToast('Please choose a pipeline', 'error');
+        $('#quote-pipeline').focus();
+        isSaving = false;
+        return;
+      }
       
       const btn = status === 'draft' ? $('#save-draft-btn') : $('#send-quote-btn');
       btn.disabled = true;
@@ -4688,6 +4727,8 @@
         if (linkedDealId) {
           await supabase.from('jobs').update({ quote_id: quoteId }).eq('id', linkedDealId);
         }
+        // Put the quote in the chosen pipeline (creates the deal if there isn't one)
+        try { await syncQuotePipeline(savedQuote, status); } catch (e) { console.error('Pipeline sync error:', e); }
         
         // Save attachments - upload new files and sync database
         await saveAttachments(quoteId);

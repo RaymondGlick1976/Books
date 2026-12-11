@@ -85,6 +85,9 @@
     .view-toggle { display: flex; background: var(--color-bg-soft); border-radius: var(--radius-md); padding: 3px; }
     .view-toggle button { padding: var(--space-xs) var(--space-sm); border: none; background: transparent; color: var(--color-text-muted); cursor: pointer; border-radius: var(--radius-sm); font-size: 0.75rem; }
     .view-toggle button.active { background: white; color: var(--color-primary); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+    .pipeline-switch { display: flex; background: var(--color-bg-soft); border-radius: var(--radius-md); padding: 3px; border: 1px solid var(--color-border); }
+    .pipeline-switch button { padding: 6px 14px; border: none; background: transparent; color: var(--color-text-muted); cursor: pointer; border-radius: var(--radius-sm); font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
+    .pipeline-switch button.active { background: var(--color-primary); color: white; box-shadow: 0 1px 2px rgba(0,0,0,0.15); }
     
     /* Form sections */
     .form-section { margin-top: var(--space-lg); padding-top: var(--space-lg); border-top: 1px solid var(--color-border); }
@@ -237,6 +240,7 @@
       <header class="app-header" style="flex-wrap: wrap;">
         <div class="pipeline-header" style="flex: 1; min-width: 0;">
           <div class="pipeline-actions">
+            <div class="pipeline-switch" id="pipeline-switch" style="display:none;" title="Switch pipeline"></div>
             <div class="view-toggle">
               <button class="active" data-view="pipeline">Pipeline</button>
               <button data-view="calendar">Calendar</button>
@@ -571,7 +575,20 @@
     <div class="modal">
       <div class="modal-header"><h3 class="modal-title">Pipeline Stages</h3><button class="modal-close" onclick="closeStageSettings()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
       <div class="modal-body">
-        <p class="text-muted mb-lg">Customize your pipeline stages.</p>
+        <div id="pipeline-manage" style="display:none;margin-bottom:var(--space-lg);padding-bottom:var(--space-md);border-bottom:1px solid var(--color-border);">
+          <label class="form-label" style="font-size:0.8rem;">Pipeline name</label>
+          <div class="flex gap-sm">
+            <input type="text" id="pipeline-name-input" class="form-input" onchange="renameCurrentPipeline(this.value)">
+            <button class="btn btn-secondary" type="button" onclick="$('#add-pipeline-form').style.display='flex'">+ New Pipeline</button>
+          </div>
+          <div class="flex gap-sm mt-sm" id="add-pipeline-form" style="display:none;">
+            <input type="text" id="new-pipeline-name" class="form-input" placeholder="New pipeline name">
+            <button class="btn btn-primary" type="button" onclick="saveNewPipeline()">Create</button>
+            <button class="btn btn-secondary" type="button" onclick="$('#add-pipeline-form').style.display='none'">Cancel</button>
+          </div>
+          <p class="text-muted text-sm mt-sm" style="margin-bottom:0;">A new pipeline starts with a copy of this pipeline's stages.</p>
+        </div>
+        <p class="text-muted mb-lg">Customize the stages of this pipeline.</p>
         <div id="stage-list"></div>
         <div class="mt-lg" id="add-stage-form" style="display:none;">
           <div class="flex gap-sm">
@@ -595,6 +612,15 @@
     let deals = [], stages = [], customers = [], quotes = [], invoices = [], appointments = [], appointmentTypes = [], eventTypes = [], dealEvents = [], emailTemplates = [], dealItemTypes = [], finishTypes = [];
     let currentDealEvents = [], currentDealItems = [], currentDealFinishes = [], currentPunchItems = [], draggedDeal = null;
     let selectedStages = new Set(); // For stage filtering
+    let pipelines = [], allStages = [], allDeals = [];
+    let currentPipelineId = localStorage.getItem('current_pipeline_id') || null;
+    // Completed / lost stages (copies in other pipelines end with the same id, e.g. "pm-completed")
+    const isClosedStage = id => {
+      const st = (typeof allStages !== 'undefined' ? allStages : []).find(s => s.stage_id === id);
+      const key = st && st.automation_key;
+      if (key) return ['completed', 'job-lost', 'done'].includes(key);
+      return /(^|-)(completed|job-lost)$/.test(id || '');
+    };
     let activeSequenceStages = new Set(); // stages with an active email sequence (sequences.html)
     
     async function init() { 
@@ -614,15 +640,19 @@
       // Open a deal directly, e.g. from a deal tag in Team Chat (/admin/pipeline.html?deal=<id>)
       const dealParam = urlParams.get('deal');
       if (dealParam) {
-        const linkedDeal = deals.find(d => d.id === dealParam);
-        if (linkedDeal) openDealView(linkedDeal);
+        const linkedDeal = allDeals.find(d => d.id === dealParam);
+        if (linkedDeal) {
+          const st = allStages.find(s => s.stage_id === linkedDeal.stage);
+          if (st && pipelines.length && stagePipelineId(st) !== currentPipelineId) switchPipeline(stagePipelineId(st));
+          openDealView(linkedDeal);
+        }
       }
     }
     
     async function loadData() {
       try {
         const supabase = await app.waitForSupabase();
-        const [stagesRes, dealsRes, customersRes, quotesRes, invoicesRes, apptTypesRes, apptsRes, eventTypesRes, dealEventsRes, templatesRes, settingsRes] = await Promise.all([
+        const [stagesRes, dealsRes, customersRes, quotesRes, invoicesRes, apptTypesRes, apptsRes, eventTypesRes, dealEventsRes, templatesRes, settingsRes, pipelinesRes] = await Promise.all([
           supabase.from('job_stages').select('*').order('sort_order'),
           supabase.from('jobs').select('*, customers(name, email, phone, first_name, address, city, state, zip)').order('created_at', { ascending: false }),
           supabase.from('customers').select('id, name, first_name, email').order('name'),
@@ -633,9 +663,12 @@
           supabase.from('job_event_types').select('*').eq('is_active', true).order('sort_order'),
           supabase.from('job_events').select('*, job_event_types(*)').order('event_date'),
           supabase.from('email_templates').select('*').eq('is_active', true),
-          supabase.from('settings').select('*').in('key', ['deal_item_types', 'finish_types'])
+          supabase.from('settings').select('*').in('key', ['deal_item_types', 'finish_types']),
+          supabase.from('pipelines').select('*').order('sort_order').order('created_at')
         ]);
-        stages = stagesRes.data || []; deals = dealsRes.data || []; customers = customersRes.data || []; quotes = quotesRes.data || []; invoices = invoicesRes.data || [];
+        pipelines = pipelinesRes.error ? [] : (pipelinesRes.data || []);
+        allStages = stagesRes.data || []; allDeals = dealsRes.data || [];
+        applyPipeline(); customers = customersRes.data || []; quotes = quotesRes.data || []; invoices = invoicesRes.data || [];
         appointmentTypes = apptTypesRes.data || []; appointments = apptsRes.data || []; dealEvents = dealEventsRes.data || [];
         // Deduplicate event types by name (in case of duplicate entries)
         const seenEventTypes = new Set();
@@ -669,13 +702,94 @@
     }
     
     function updatePipelineSummary() {
-      const filteredDeals = getFilteredDeals().filter(d => !['completed', 'job-lost'].includes(d.stage));
+      const filteredDeals = getFilteredDeals().filter(d => !isClosedStage(d.stage));
       const totalDeals = filteredDeals.length;
       const totalValue = filteredDeals.reduce((s, d) => s + (parseFloat(d.estimated_value) || 0), 0);
       const filterActive = selectedStages.size < stages.length;
       $('#pipeline-summary').textContent = `${totalDeals} deals • ${formatCurrency(totalValue)} total value${filterActive ? ' (filtered)' : ''}`;
     }
     
+    // ---- Pipelines (e.g. Prestige Buildings / Precision Metal) ----
+    function escapeAttr(v) { return String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+    function defaultPipelineId() { return (pipelines.find(p => p.is_default) || pipelines[0] || {}).id || null; }
+    function stagePipelineId(s) { return s.pipeline_id || defaultPipelineId(); }
+
+    function applyPipeline() {
+      if (pipelines.length) {
+        if (!pipelines.some(p => p.id === currentPipelineId)) currentPipelineId = defaultPipelineId();
+        stages = allStages.filter(s => stagePipelineId(s) === currentPipelineId);
+        const ids = new Set(stages.map(s => s.stage_id));
+        deals = allDeals.filter(d => ids.has(d.stage));
+      } else {
+        currentPipelineId = null; stages = allStages; deals = allDeals;
+      }
+      renderPipelineSwitch();
+    }
+
+    function renderPipelineSwitch() {
+      const el = $('#pipeline-switch');
+      if (!el) return;
+      if (pipelines.length < 2) { el.style.display = 'none'; el.innerHTML = ''; return; }
+      el.style.display = 'flex';
+      el.innerHTML = pipelines.map(p => `<button type="button" class="${p.id === currentPipelineId ? 'active' : ''}" onclick="switchPipeline('${p.id}')">${escapeAttr(p.name)}</button>`).join('');
+    }
+
+    function switchPipeline(id) {
+      if (id === currentPipelineId) return;
+      currentPipelineId = id;
+      localStorage.setItem('current_pipeline_id', id);
+      applyPipeline();
+      selectedStages.clear();
+      stages.forEach(s => selectedStages.add(s.stage_id));
+      populateDropdowns(); renderStageFilter(); updatePipelineSummary(); renderCurrentView();
+    }
+
+    function currentPipeline() { return pipelines.find(p => p.id === currentPipelineId) || null; }
+
+    async function renameCurrentPipeline(name) {
+      const pl = currentPipeline(); name = (name || '').trim();
+      if (!pl || !name || name === pl.name) return;
+      try {
+        const supabase = await app.waitForSupabase();
+        const { error } = await supabase.from('pipelines').update({ name }).eq('id', pl.id);
+        if (error) throw error;
+        pl.name = name; renderPipelineSwitch(); populateDropdowns(); showToast('Pipeline renamed', 'success');
+      } catch (err) { showToast('Failed to rename pipeline', 'error'); }
+    }
+
+    function uniqueStageId(base) {
+      base = (base || 'stage').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'stage';
+      const taken = new Set(allStages.map(s => s.stage_id));
+      if (!taken.has(base)) return base;
+      let i = 2; while (taken.has(`${base}-${i}`)) i++;
+      return `${base}-${i}`;
+    }
+
+    async function saveNewPipeline() {
+      const name = $('#new-pipeline-name').value.trim();
+      if (!name) return;
+      try {
+        const supabase = await app.waitForSupabase();
+        const { data: pl, error } = await supabase.from('pipelines')
+          .insert([{ name, sort_order: Math.max(...pipelines.map(p => p.sort_order || 0), 0) + 1 }]).select().single();
+        if (error) throw error;
+        // Start with a copy of the current pipeline's stages; ids get a short prefix from the name (e.g. "pm-new-lead")
+        const prefix = name.split(/\s+/).map(w => w[0] || '').join('').toLowerCase().replace(/[^a-z0-9]/g, '') || 'p';
+        const rows = [];
+        stages.forEach((s, i) => {
+          const id = uniqueStageId(`${prefix}-${s.stage_id}`);
+          allStages.push({ stage_id: id });
+          rows.push({ stage_id: id, label: s.label, color: s.color, sort_order: i, pipeline_id: pl.id, automation_key: s.automation_key || s.stage_id });
+        });
+        if (rows.length) { const { error: e2 } = await supabase.from('job_stages').insert(rows); if (e2) throw e2; }
+        $('#new-pipeline-name').value = ''; $('#add-pipeline-form').style.display = 'none';
+        currentPipelineId = pl.id; localStorage.setItem('current_pipeline_id', pl.id);
+        selectedStages.clear();
+        await loadData(); renderStageList(); renderCurrentView();
+        showToast('Pipeline created', 'success');
+      } catch (err) { console.error(err); showToast('Failed to create pipeline', 'error'); }
+    }
+
     function getFilteredDeals() {
       return deals.filter(d => selectedStages.has(d.stage));
     }
@@ -759,10 +873,17 @@
     function populateDropdowns() {
       // Customer search is handled separately
       $('#appt-customer').innerHTML = '<option value="">No customer selected</option>' + customers.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
-      $('#deal-stage').innerHTML = stages.map(s => `<option value="${s.stage_id}">${s.label}</option>`).join('');
+      // Stages of this pipeline first; with more than one pipeline, the others are listed too so a deal can be moved
+      if (pipelines.length > 1) {
+        const ordered = [pipelines.find(p => p.id === currentPipelineId)].concat(pipelines.filter(p => p.id !== currentPipelineId)).filter(Boolean);
+        $('#deal-stage').innerHTML = ordered.map(p => `<optgroup label="${escapeAttr(p.name)}">` +
+          allStages.filter(s => stagePipelineId(s) === p.id).map(s => `<option value="${s.stage_id}">${s.label}</option>`).join('') + '</optgroup>').join('');
+      } else {
+        $('#deal-stage').innerHTML = stages.map(s => `<option value="${s.stage_id}">${s.label}</option>`).join('');
+      }
       $('#deal-quote').innerHTML = '<option value="">None</option>' + quotes.map(q => `<option value="${q.id}">${q.quote_number} - ${q.title}</option>`).join('');
       $('#appt-type').innerHTML = appointmentTypes.map(t => `<option value="${t.id}">${t.icon} ${t.name}</option>`).join('');
-      $('#appt-deal').innerHTML = '<option value="">No deal linked</option>' + deals.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+      $('#appt-deal').innerHTML = '<option value="">No deal linked</option>' + allDeals.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
       setupCustomerSearch();
     }
     
@@ -1064,7 +1185,7 @@
     // Resolves to {} (send emails), { automations_off: true } (move quietly), or null (cancel the move).
     function askAutomations(deal, newStage) {
       if (!deal || deal.automations_off || !activeSequenceStages.has(newStage)) return Promise.resolve({});
-      const stageName = (stages.find(s => s.stage_id === newStage) || {}).label || newStage;
+      const stageName = (allStages.find(s => s.stage_id === newStage) || {}).label || newStage;
       return new Promise(resolve => {
         let done = false;
         const finish = (val, modal) => { if (done) return; done = true; resolve(val); if (modal) closeModal(modal); };
@@ -1080,8 +1201,16 @@
         sendBtn.addEventListener('click', () => finish({}, modal));
       });
     }
+    // <option>s for a stage dropdown. With more than one pipeline, stages are grouped by pipeline
+    // (the pipeline you're looking at first) so a deal can be moved to a stage in another pipeline.
+    function stageSelectOptions(selectedId, colored) {
+      const opt = s => `<option value="${s.stage_id}" ${s.stage_id === selectedId ? 'selected' : ''}${colored ? ` style="background:${s.color || '#666'};color:white;"` : ''}>${escapeAttr(s.label)}</option>`;
+      if (pipelines.length < 2) return stages.map(opt).join('');
+      const ordered = [pipelines.find(p => p.id === currentPipelineId)].concat(pipelines.filter(p => p.id !== currentPipelineId)).filter(Boolean);
+      return ordered.map(p => `<optgroup label="${escapeAttr(p.name)}">` + allStages.filter(s => stagePipelineId(s) === p.id).map(opt).join('') + '</optgroup>').join('');
+    }
     async function updateDealStage(dealId, newStage) {
-      const deal = deals.find(d => d.id === dealId);
+      const deal = allDeals.find(d => d.id === dealId);
       const choice = await askAutomations(deal, newStage);
       if (!choice) { renderPipeline(); return false; }
       try {
@@ -1089,6 +1218,7 @@
         const { error } = await supabase.from('jobs').update({ stage: newStage, ...choice, updated_at: new Date().toISOString() }).eq('id', dealId);
         if (error) throw error;
         if (deal) Object.assign(deal, { stage: newStage }, choice);
+        applyPipeline(); // a deal moved to another pipeline leaves this board
         renderPipeline();
         showToast(choice.automations_off ? 'Deal moved, automated emails off' : 'Deal moved', 'success');
         return true;
@@ -1097,12 +1227,14 @@
     }
     async function changeViewStage(dealId, newStage) {
       await updateDealStage(dealId, newStage);
-      const deal = deals.find(d => d.id === dealId);
-      if (deal && currentDeal && currentDeal.id === dealId) { currentDeal = deal; openDealView(deal); }
+      const deal = allDeals.find(d => d.id === dealId);
+      if (deal && currentDeal && currentDeal.id === dealId) {
+        currentDeal = deal; openDealView(deal);
+      }
     }
     // Turn automated emails on/off for one deal (jobs.automations_off)
     async function setDealAutomations(dealId, off) {
-      const deal = deals.find(d => d.id === dealId);
+      const deal = allDeals.find(d => d.id === dealId);
       if (!deal) return;
       if (off && !await confirm('Turn off automated emails for this deal? Anything scheduled for it will be cancelled, and it won\'t get emails or automatic stage moves until you turn them back on.', { title: 'Turn off automations', confirmText: 'Turn off', danger: true })) return;
       try {
@@ -1111,7 +1243,7 @@
         if (error) throw error;
         deal.automations_off = off;
         if (!off && activeSequenceStages.has(deal.stage)) {
-          const stageName = (stages.find(s => s.stage_id === deal.stage) || {}).label || deal.stage;
+          const stageName = (allStages.find(s => s.stage_id === deal.stage) || {}).label || deal.stage;
           if (await confirm(`Start the “${stageName}” emails for this deal now? Timing counts from today.`, { title: 'Automations on', confirmText: 'Start emails', cancelText: 'Not now' })) {
             const { error: rpcErr } = await supabase.rpc('enroll_deal_in_sequence', { p_deal_id: dealId });
             if (rpcErr) throw rpcErr;
@@ -1202,7 +1334,7 @@
       currentDealFinishes = deal.job_finishes || [];
 
       const customer = deal.customers;
-      const stage = stages.find(s => s.stage_id === deal.stage);
+      const stage = allStages.find(s => s.stage_id === deal.stage);
       const quote = quotes.find(q => q.id === deal.quote_id);
 
       // Title
@@ -1223,7 +1355,7 @@
         const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addrParts)}`;
         infoHtml += `<div class="deal-view-field"><label>Address</label><p><a href="${mapsUrl}" target="_blank" style="color:var(--color-primary);text-decoration:none;">${addrParts}</a></p></div>`;
       }
-      infoHtml += `<div class="deal-view-field"><label>Stage</label><p><select onchange="changeViewStage('${deal.id}', this.value)" style="padding:4px 8px;border-radius:var(--radius-md);border:1px solid var(--color-border);font-size:0.8rem;font-weight:600;color:white;background:${stage?.color || '#666'};cursor:pointer;">${stages.map(s => `<option value="${s.stage_id}" ${s.stage_id === deal.stage ? 'selected' : ''} style="background:${s.color || '#666'};color:white;">${s.label}</option>`).join('')}</select></p></div>`;
+      infoHtml += `<div class="deal-view-field"><label>Stage</label><p><select onchange="changeViewStage('${deal.id}', this.value)" style="padding:4px 8px;border-radius:var(--radius-md);border:1px solid var(--color-border);font-size:0.8rem;font-weight:600;color:white;background:${stage?.color || '#666'};cursor:pointer;">${stageSelectOptions(deal.stage, true)}</select></p></div>`;
       infoHtml += `<div class="deal-view-field"><label>Automated Emails</label><p>${deal.automations_off
         ? `<span style="color:#b45309;font-weight:600;">Off</span> · <a href="javascript:void(0)" onclick="setDealAutomations('${deal.id}', false)" style="color:var(--color-primary);">Turn on</a>`
         : `<span style="color:var(--color-primary);font-weight:600;">On</span> · <a href="javascript:void(0)" onclick="setDealAutomations('${deal.id}', true)" style="color:var(--color-text-muted);">Turn off</a>`}</p></div>`;
@@ -1413,7 +1545,7 @@
         return;
       }
       el.innerHTML = chatRows.map((c, i) => {
-        const job = c.lead_job_id ? deals.find(d => d.id === c.lead_job_id) : null;
+        const job = c.lead_job_id ? allDeals.find(d => d.id === c.lead_job_id) : null;
         const lead = c.lead_job_id
           ? '<span class="badge" style="background:var(--color-success);color:white;font-size:0.65rem;">Lead</span>'
           : '<span class="text-muted" style="font-size:0.8rem;">Not a lead</span>';
@@ -1437,7 +1569,7 @@
     function showChat(i) {
       const c = chatRows[i];
       if (!c) return;
-      const job = c.lead_job_id ? deals.find(d => d.id === c.lead_job_id) : null;
+      const job = c.lead_job_id ? allDeals.find(d => d.id === c.lead_job_id) : null;
       $('#chats-list').style.display = 'none';
       $('#chats-detail').style.display = '';
       $('#chats-detail-meta').textContent = [formatDateTime(c.created_at), c.page_url].filter(Boolean).join(' · ');
@@ -1451,7 +1583,7 @@
     }
 
     function openJobFromChat(jobId) {
-      const deal = deals.find(d => d.id === jobId);
+      const deal = allDeals.find(d => d.id === jobId);
       if (!deal) return;
       closeWebsiteChats();
       openDealView(deal);
@@ -1616,7 +1748,7 @@
 
       const deal = currentDeal;
       const customer = customers.find(c => c.id === deal.customer_id);
-      const stage = stages.find(s => s.stage_id === deal.stage);
+      const stage = allStages.find(s => s.stage_id === deal.stage);
       const dealEventsForPrint = currentDealEvents.map(e => {
         const et = eventTypes.find(t => t.id === e.event_type_id);
         return { ...e, eventType: et };
@@ -1865,7 +1997,7 @@
       const id = $('#deal-id').value;
       const data = { name: $('#deal-name').value, customer_id: $('#deal-customer').value || null, stage: $('#deal-stage').value, estimated_value: parseFloat($('#deal-value').value) || null, quote_id: $('#deal-quote').value || null, notes: $('#deal-notes').value, job_items: currentDealItems, job_finishes: currentDealFinishes, updated_at: new Date().toISOString() };
       if (!data.name) { showToast('Deal name is required', 'error'); return; }
-      const prevDeal = id ? deals.find(d => d.id === id) : null;
+      const prevDeal = id ? allDeals.find(d => d.id === id) : null;
       if (prevDeal && prevDeal.stage !== data.stage) {
         const choice = await askAutomations(prevDeal, data.stage);
         if (!choice) return;
@@ -2360,7 +2492,7 @@
       currentAppt = appt;
       const type = appointmentTypes.find(t => t.id === appt.appointment_type_id);
       const customer = appt.customers;
-      const deal = deals.find(d => d.id === appt.deal_id);
+      const deal = allDeals.find(d => d.id === appt.deal_id);
 
       $('#appt-view-title').textContent = appt.title || type?.name || 'Appointment';
 
@@ -2399,7 +2531,7 @@
         infoHtml += `<div class="deal-view-field"><label>Location</label><p>${appt.location}</p></div>`;
       }
       if (deal) {
-        infoHtml += `<div class="deal-view-field"><label>Deal</label><p><a href="javascript:void(0)" onclick="closeApptView();openDealView(deals.find(d=>d.id==='${deal.id}'))" style="color:var(--color-primary);text-decoration:none;">${deal.name}</a></p></div>`;
+        infoHtml += `<div class="deal-view-field"><label>Deal</label><p><a href="javascript:void(0)" onclick="closeApptView();openDealView(allDeals.find(d=>d.id==='${deal.id}'))" style="color:var(--color-primary);text-decoration:none;">${deal.name}</a></p></div>`;
       }
       $('#appt-view-info').innerHTML = infoHtml;
 
@@ -2591,7 +2723,13 @@
       btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Push to Google Calendar';
     }
 
-    function openStageSettings() { renderStageList(); $('#stage-modal').classList.add('active'); }
+    function openStageSettings() {
+      const pl = currentPipeline();
+      $('#pipeline-manage').style.display = pl ? 'block' : 'none';
+      if (pl) $('#pipeline-name-input').value = pl.name;
+      $('#add-pipeline-form').style.display = 'none';
+      renderStageList(); $('#stage-modal').classList.add('active');
+    }
     function closeStageSettings() { $('#stage-modal').classList.remove('active'); $('#add-stage-form').style.display = 'none'; }
     
     let draggedStageId = null;
@@ -2704,7 +2842,7 @@
     
     async function saveNewStage() {
       const label = $('#new-stage-label').value.trim(), color = $('#new-stage-color').value; if (!label) return;
-      try { const supabase = await app.waitForSupabase(); await supabase.from('job_stages').insert([{ stage_id: label.toLowerCase().replace(/\s+/g, '-'), label, color, sort_order: Math.max(...stages.map(s => s.sort_order), -1) + 1 }]); await loadData(); renderStageList(); renderPipeline(); $('#add-stage-form').style.display = 'none'; $('#new-stage-label').value = ''; showToast('Stage added', 'success'); }
+      try { const supabase = await app.waitForSupabase(); const newId = uniqueStageId(label); const row = { stage_id: newId, automation_key: newId, label, color, sort_order: Math.max(...stages.map(s => s.sort_order), -1) + 1 }; if (currentPipelineId) row.pipeline_id = currentPipelineId; const { error: insErr } = await supabase.from('job_stages').insert([row]); if (insErr) throw insErr; selectedStages.add(row.stage_id); await loadData(); renderStageList(); renderPipeline(); $('#add-stage-form').style.display = 'none'; $('#new-stage-label').value = ''; showToast('Stage added', 'success'); }
       catch (err) { showToast('Failed to add stage', 'error'); }
     }
     async function deleteStage(id) { 
@@ -2794,7 +2932,7 @@
       const filteredDealIds = new Set(filteredDeals.map(d => d.id));
       
       dealEvents.forEach(event => { 
-        const deal = deals.find(d => d.id === event.job_id);
+        const deal = allDeals.find(d => d.id === event.job_id);
         const type = event.job_event_types || eventTypes.find(t => t.id === event.event_type_id); 
         if (!deal || !type) return;
         
@@ -2845,7 +2983,7 @@
       let html = rows.slice(0, maxVisible).map(e => {
         if (!e) return '<div class="calendar-event calendar-event-spacer">&nbsp;</div>';
         const bgColor = hexToRgba(e.color, 0.2);
-        const onclick = e.type === 'appointment' ? `openApptView(appointments.find(a => a.id === '${e.data.id}'))` : `openDealView(deals.find(d => d.id === '${e.data.deal.id}'))`;
+        const onclick = e.type === 'appointment' ? `openApptView(appointments.find(a => a.id === '${e.data.id}'))` : `openDealView(allDeals.find(d => d.id === '${e.data.deal.id}'))`;
         const cancelledStyle = e.cancelled ? 'text-decoration:line-through;opacity:0.6;' : '';
         if (!e.isRange) return `<div class="calendar-event" style="background:${bgColor};color:${e.color};border-left:3px solid ${e.color};${cancelledStyle}" onclick="${onclick}">${e.icon} ${e.label}</div>`;
         // The name shows where the bar begins: on its first day, and again at the start of each week row
@@ -2865,9 +3003,9 @@
     function renderListView() {
       const filteredDeals = getFilteredDeals();
       $('#deals-table-body').innerHTML = filteredDeals.map(d => {
-        const stage = stages.find(s => s.stage_id === d.stage), thisEvents = dealEvents.filter(e => e.job_id === d.id);
+        const stage = allStages.find(s => s.stage_id === d.stage), thisEvents = dealEvents.filter(e => e.job_id === d.id);
         const nextEvent = thisEvents.sort((a,b) => new Date(a.event_date) - new Date(b.event_date))[0];
-        return `<tr><td><strong>${d.name}</strong>${d.job_number ? `<br><span class="text-muted text-sm">${d.job_number}</span>` : ''}</td><td>${d.customers?.name || '—'}</td><td><span class="badge" style="background:${stage?.color || '#666'};color:white;">${stage?.label || d.stage}</span></td><td>${nextEvent ? formatDate(nextEvent.event_date) : '—'}</td><td>${d.estimated_value ? formatCurrency(d.estimated_value) : '—'}</td><td><button class="btn btn-sm btn-secondary" onclick="openDealView(deals.find(x => x.id === '${d.id}'))">View</button></td></tr>`;
+        return `<tr><td><strong>${d.name}</strong>${d.job_number ? `<br><span class="text-muted text-sm">${d.job_number}</span>` : ''}</td><td>${d.customers?.name || '—'}</td><td><span class="badge" style="background:${stage?.color || '#666'};color:white;">${stage?.label || d.stage}</span></td><td>${nextEvent ? formatDate(nextEvent.event_date) : '—'}</td><td>${d.estimated_value ? formatCurrency(d.estimated_value) : '—'}</td><td><button class="btn btn-sm btn-secondary" onclick="openDealView(allDeals.find(x => x.id === '${d.id}'))">View</button></td></tr>`;
       }).join('');
     }
     

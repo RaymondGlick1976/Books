@@ -1,5 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 const crypto = require('crypto');
+const { hasPipelineDeal } = require('./utils');
 const { resolveInvoicePaymentSchedule, paymentScheduleEmailHtml, nextPaymentDue } = require('./invoice-builder');
 
 const supabase = createClient(
@@ -17,6 +18,11 @@ exports.handler = async (event) => {
 
     if (!invoiceId) {
       return { statusCode: 400, body: JSON.stringify({ error: 'Invoice ID required' }) };
+    }
+
+    // An invoice must be in a pipeline before it can be sent (saving it in the invoice editor puts it there)
+    if (!(await hasPipelineDeal(supabase, { invoiceId }))) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'Choose a pipeline for this invoice before sending it. Open it in the invoice editor, pick a pipeline and save.' }) };
     }
 
     // Get invoice with customer info

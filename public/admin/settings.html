@@ -1308,10 +1308,11 @@
     async function loadDashboardStages() {
       try {
         const supabase = await app.waitForSupabase();
-        const { data: stages } = await supabase
+        const { data: stagesRaw } = await supabase
           .from('job_stages')
-          .select('stage_id, label, color')
+          .select('stage_id, label, color, pipeline_id')
           .order('sort_order');
+        const stages = await app.decorateStageLabels(stagesRaw);
 
         if (!stages || stages.length === 0) {
           $('#dashboard-stages-list').innerHTML = '<div class="text-muted">No pipeline stages found.</div>';
