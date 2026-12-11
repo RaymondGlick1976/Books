@@ -559,6 +559,7 @@
     // ── State ──
     let libraries = [];
     let folders = [];
+    const openFolderIds = new Set();
     let items = [];
     let assemblies = [];
     let assemblyItems = [];
@@ -751,10 +752,14 @@
       // If searching and no visible items in this folder or subfolders, skip
       if (searchQuery && visibleFolderItems.length === 0 && subfolders.length === 0) return null;
 
-      const el = createElement('div', { className: 'tree-folder open' });
+      // Folders start closed; remember which ones the user opened. Search and the selected item force a folder open.
+      const holdsSelected = !!selectedItemId && folderItems.some(i => i.id === selectedItemId);
+      const startOpen = !!searchQuery || holdsSelected || openFolderIds.has(folder.id);
+      const el = createElement('div', { className: 'tree-folder' + (startOpen ? ' open' : '') });
 
       const header = createElement('div', { className: 'tree-folder-header' });
       header.innerHTML = CHEVRON_SVG;
+      if (startOpen) header.querySelector('.chevron').classList.add('open');
       header.appendChild(createElement('span', { className: 'folder-name', textContent: folder.name }));
       header.appendChild(createElement('span', { className: 'folder-count', textContent: `(${folderItems.length})` }));
 
@@ -771,6 +776,7 @@
       header.addEventListener('click', (e) => {
         if (e.target.closest('.folder-actions')) return;
         el.classList.toggle('open');
+        if (el.classList.contains('open')) openFolderIds.add(folder.id); else openFolderIds.delete(folder.id);
         const chev = header.querySelector('.chevron');
         chev.classList.toggle('open', el.classList.contains('open'));
       });
