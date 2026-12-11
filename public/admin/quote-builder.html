@@ -2140,7 +2140,7 @@
           const pricingType = selectedOpt?.pricing_type || 'each';
           const catPricingType = inst.catalogPricingType || attr.catalog_pricing_type || 'each';
           const isSqft = catPricingType === 'sqft' || pricingType === 'sqft';
-          const defaultUnitPrice = parseFloat(selectedOpt?.unit_price ?? selectedOpt?.flat_adjustment ?? 0);
+          const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
           const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
           const showQty = selectedOpt && pricingType !== 'percentage' && !isSqft;
           const showDims = selectedOpt && isSqft && pricingType !== 'percentage';
@@ -2267,7 +2267,7 @@
             const pricingType = selectedOpt.pricing_type || 'each';
             const catPricingType = inst.catalogPricingType || attr.catalog_pricing_type || 'each';
             const isSqft = catPricingType === 'sqft' || pricingType === 'sqft';
-            const defaultUnitPrice = parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+            const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
             const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
             const qty = isSqft ? ((inst.width || 0) * (inst.height || 0)) / 144 : inst.quantity;
             attributeTotal += calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, qty, getPercentageBase(attributeInstances, currentBasePrice));
@@ -2294,6 +2294,7 @@
             if (attributeInstances[idx].optionId !== newOptionId) {
               attributeInstances[idx].optionId = newOptionId;
               attributeInstances[idx].unitPriceOverride = null;
+              resetWoodLinked(attributeInstances, idx);
             }
             renderAttributeSelectors();
           });
@@ -2336,7 +2337,7 @@
             const selectedOpt = inst.attr.options?.find(o => o.id === inst.optionId);
             if (selectedOpt) {
               const pricingType = selectedOpt.pricing_type || 'each';
-              const defaultUnitPrice = parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+              const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
               const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
               const lineTotal = calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, inst.quantity, getPercentageBase(attributeInstances, currentBasePrice));
               e.target.closest('.attr-instance').querySelector('.attr-line-total').textContent = formatCurrency(lineTotal);
@@ -2356,7 +2357,7 @@
             const selectedOpt = inst.attr.options?.find(o => o.id === inst.optionId);
             if (selectedOpt) {
               const pricingType = selectedOpt.pricing_type || 'each';
-              const defaultUnitPrice = parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+              const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
               const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
               const sqft = ((inst.width || 0) * (inst.height || 0)) / 144;
               const lineTotal = calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, sqft, getPercentageBase(attributeInstances, currentBasePrice));
@@ -2473,7 +2474,7 @@
               const catalogAttr = pricingAttributes.find(a => a.id === inst.attrId);
               const catalogOpt = catalogAttr?.options?.find(o => o.id === inst.optionId);
               if (!catalogOpt) return;
-              inst.unitPriceOverride = parseFloat(catalogOpt.unit_price ?? catalogOpt.flat_adjustment ?? 0);
+              inst.unitPriceOverride = optDefaultPrice(catalogOpt, attributeInstances);
             });
             refreshConfirm.style.display = 'none';
             refreshBtn.style.display = '';
@@ -2593,7 +2594,7 @@
           const attr = inst.attr;
           const selectedOpt = attr.options?.find(o => o.id === inst.optionId);
           if (selectedOpt) {
-            const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+            const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : optDefaultPrice(selectedOpt, attributeInstances);
             const catPricingType = inst.catalogPricingType || attr.catalog_pricing_type || 'each';
             const optPricingType = selectedOpt.pricing_type || 'each';
             const isSqft = catPricingType === 'sqft' || optPricingType === 'sqft';
@@ -2661,6 +2662,28 @@
         || pricingAttributes.find(a => a.id === attrId);
     }
 
+    // Variables with sqft_per_piece follow the Wood type chosen on the same item: price = sq ft x wood rate
+    function isWoodTypeAttr(attr) { return /^wood type/i.test(String((attr && attr.name) || '').trim()); }
+    function optDefaultPrice(opt, instances) {
+      const base = parseFloat(opt?.unit_price ?? opt?.flat_adjustment ?? 0) || 0;
+      const sq = parseFloat(opt?.sqft_per_piece);
+      if (!(sq > 0)) return base;
+      const wood = (instances || []).find(i => isWoodTypeAttr(i.attr) && i.optionId);
+      const wOpt = wood && wood.attr.options?.find(o => o.id === wood.optionId);
+      if (!wOpt) return base;
+      const rate = (wood.unitPriceOverride !== null && wood.unitPriceOverride !== undefined)
+        ? (parseFloat(wood.unitPriceOverride) || 0) : (parseFloat(wOpt.unit_price ?? wOpt.flat_adjustment ?? 0) || 0);
+      return Math.round(sq * rate * 100) / 100;
+    }
+    // When the Wood type changes, wood-linked lines go back to following it
+    function resetWoodLinked(instances, changedIdx) {
+      if (!isWoodTypeAttr(instances[changedIdx]?.attr)) return;
+      instances.forEach(inst => {
+        const o = inst.attr?.options?.find(x => x.id === inst.optionId);
+        if (o && parseFloat(o.sqft_per_piece) > 0) inst.unitPriceOverride = null;
+      });
+    }
+
     function getPercentageBase(instances, basePrice) {
       let total = parseFloat(basePrice) || 0;
       (instances || []).forEach(inst => {
@@ -2669,7 +2692,7 @@
         if (!opt || (opt.pricing_type || 'each') === 'percentage') return;
         const unit = (inst.unitPriceOverride !== null && inst.unitPriceOverride !== undefined)
           ? parseFloat(inst.unitPriceOverride) || 0
-          : parseFloat(opt.unit_price ?? opt.flat_adjustment ?? 0);
+          : optDefaultPrice(opt, instances);
         const catPricingType = inst.catalogPricingType || inst.attr.catalog_pricing_type || 'each';
         const isSqft = catPricingType === 'sqft' || opt.pricing_type === 'sqft';
         const qty = isSqft ? ((inst.width || 0) * (inst.height || 0)) / 144 : (inst.quantity ?? 1);
@@ -2740,7 +2763,7 @@
           const pricingType = selectedOpt?.pricing_type || 'each';
           const catPricingType = inst.catalogPricingType || attr.catalog_pricing_type || 'each';
           const isSqft = catPricingType === 'sqft' || pricingType === 'sqft';
-          const defaultUnitPrice = parseFloat(selectedOpt?.unit_price ?? selectedOpt?.flat_adjustment ?? 0);
+          const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
           const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
           const showQty = selectedOpt && pricingType !== 'percentage' && !isSqft;
           const showDims = selectedOpt && isSqft && pricingType !== 'percentage';
@@ -2849,7 +2872,7 @@
             const pricingType = selectedOpt.pricing_type || 'each';
             const catPricingType = inst.catalogPricingType || attr.catalog_pricing_type || 'each';
             const isSqft = catPricingType === 'sqft' || pricingType === 'sqft';
-            const defaultUnitPrice = parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+            const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
             const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
             const qty = isSqft ? ((inst.width || 0) * (inst.height || 0)) / 144 : inst.quantity;
             attributeTotal += calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, qty, getPercentageBase(attributeInstances, currentBasePrice));
@@ -2876,6 +2899,7 @@
             if (attributeInstances[idx].optionId !== newOptionId) {
               attributeInstances[idx].optionId = newOptionId;
               attributeInstances[idx].unitPriceOverride = null;
+              resetWoodLinked(attributeInstances, idx);
             }
             renderAttributeSelectors();
           });
@@ -2918,7 +2942,7 @@
             const selectedOpt = inst.attr.options?.find(o => o.id === inst.optionId);
             if (selectedOpt) {
               const pricingType = selectedOpt.pricing_type || 'each';
-              const defaultUnitPrice = parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+              const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
               const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
               const lineTotal = calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, inst.quantity, getPercentageBase(attributeInstances, currentBasePrice));
               e.target.closest('.attr-instance').querySelector('.attr-line-total').textContent = formatCurrency(lineTotal);
@@ -2938,7 +2962,7 @@
             const selectedOpt = inst.attr.options?.find(o => o.id === inst.optionId);
             if (selectedOpt) {
               const pricingType = selectedOpt.pricing_type || 'each';
-              const defaultUnitPrice = parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+              const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
               const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
               const sqft = ((inst.width || 0) * (inst.height || 0)) / 144;
               const lineTotal = calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, sqft, getPercentageBase(attributeInstances, currentBasePrice));
@@ -3055,7 +3079,7 @@
               const catalogAttr = pricingAttributes.find(a => a.id === inst.attrId);
               const catalogOpt = catalogAttr?.options?.find(o => o.id === inst.optionId);
               if (!catalogOpt) return;
-              inst.unitPriceOverride = parseFloat(catalogOpt.unit_price ?? catalogOpt.flat_adjustment ?? 0);
+              inst.unitPriceOverride = optDefaultPrice(catalogOpt, attributeInstances);
             });
             refreshConfirm.style.display = 'none';
             refreshBtn.style.display = '';
@@ -3160,7 +3184,7 @@
           const attr = inst.attr;
           const selectedOpt = attr.options?.find(o => o.id === inst.optionId);
           if (selectedOpt) {
-            const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+            const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : optDefaultPrice(selectedOpt, attributeInstances);
             const catPricingType = inst.catalogPricingType || attr.catalog_pricing_type || 'each';
             const optPricingType = selectedOpt.pricing_type || 'each';
             const isSqft = catPricingType === 'sqft' || optPricingType === 'sqft';
@@ -5449,7 +5473,7 @@
             const pricingType = selectedOpt.pricing_type || 'each';
             const catPricingType = inst.catalogPricingType || attr.catalog_pricing_type || 'each';
             const isSqft = catPricingType === 'sqft' || pricingType === 'sqft';
-            const defaultUnitPrice = parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+            const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
             const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
             const qty = isSqft ? ((inst.width || 0) * (inst.height || 0)) / 144 : inst.quantity;
             total += calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, qty, getPercentageBase(attributeInstances, currentBasePrice));
@@ -5481,7 +5505,7 @@
           const pricingType = selectedOpt?.pricing_type || 'each';
           const catPricingType = inst.catalogPricingType || attr.catalog_pricing_type || 'each';
           const isSqft = catPricingType === 'sqft' || pricingType === 'sqft';
-          const defaultUnitPrice = parseFloat(selectedOpt?.unit_price ?? selectedOpt?.flat_adjustment ?? 0);
+          const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
           const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
           const showQty = selectedOpt && pricingType !== 'percentage' && !isSqft;
           const showDims = selectedOpt && isSqft && pricingType !== 'percentage';
@@ -5587,6 +5611,7 @@
             if (attributeInstances[idx].optionId !== newOptionId) {
               attributeInstances[idx].optionId = newOptionId;
               attributeInstances[idx].unitPriceOverride = null;
+              resetWoodLinked(attributeInstances, idx);
             }
             renderPkgAttributeSelectors();
           });
@@ -5631,7 +5656,7 @@
             const currentBasePrice = parseFloat(content.querySelector('#item-price')?.value) || 0;
             if (selectedOpt) {
               const pricingType = selectedOpt.pricing_type || 'each';
-              const defaultUnitPrice = parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+              const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
               const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
               const lineTotal = calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, inst.quantity, getPercentageBase(attributeInstances, currentBasePrice));
               e.target.closest('.attr-instance').querySelector('.pkg-attr-line-total').textContent = formatCurrency(lineTotal);
@@ -5652,7 +5677,7 @@
             const currentBasePrice = parseFloat(content.querySelector('#item-price')?.value) || 0;
             if (selectedOpt) {
               const pricingType = selectedOpt.pricing_type || 'each';
-              const defaultUnitPrice = parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+              const defaultUnitPrice = optDefaultPrice(selectedOpt, attributeInstances);
               const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : defaultUnitPrice;
               const sqft = ((inst.width || 0) * (inst.height || 0)) / 144;
               const lineTotal = calculateAttributeLineTotalWithPrice(effectiveUnitPrice, pricingType, sqft, getPercentageBase(attributeInstances, currentBasePrice));
@@ -5776,7 +5801,7 @@
               const catalogAttr = pricingAttributes.find(a => a.id === inst.attrId);
               const catalogOpt = catalogAttr?.options?.find(o => o.id === inst.optionId);
               if (!catalogOpt) return;
-              const catalogPrice = parseFloat(catalogOpt.unit_price ?? catalogOpt.flat_adjustment ?? 0);
+              const catalogPrice = optDefaultPrice(catalogOpt, attributeInstances);
               inst.unitPriceOverride = catalogPrice;
             });
             refreshConfirm.style.display = 'none';
@@ -5924,7 +5949,7 @@
           const attr = inst.attr;
           const selectedOpt = attr.options?.find(o => o.id === inst.optionId);
           if (selectedOpt) {
-            const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : parseFloat(selectedOpt.unit_price ?? selectedOpt.flat_adjustment ?? 0);
+            const effectiveUnitPrice = inst.unitPriceOverride !== null ? inst.unitPriceOverride : optDefaultPrice(selectedOpt, attributeInstances);
             const catPricingType = inst.catalogPricingType || attr.catalog_pricing_type || 'each';
             const optPricingType = selectedOpt.pricing_type || 'each';
             const isSqft = catPricingType === 'sqft' || optPricingType === 'sqft';

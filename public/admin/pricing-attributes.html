@@ -658,6 +658,7 @@
         pricing_type: opt.pricing_type || 'each',
         cost: opt.cost ?? null,
         markup_percentage: opt.markup_percentage ?? null,
+        sqft_per_piece: opt.sqft_per_piece ?? null,
         move,
         sourceId: opt.id
       };
@@ -681,6 +682,7 @@
           pricing_type: item.pricing_type,
           cost: item.cost,
           markup_percentage: item.markup_percentage,
+          ...(item.sqft_per_piece != null ? { sqft_per_piece: item.sqft_per_piece } : {}),
           is_default: false,
           sort_order: attr.options.length
         });
@@ -946,7 +948,8 @@
             is_default: opt.is_default || false,
             sort_order: index,
             cost: opt.cost ?? null,
-            markup_percentage: opt.markup_percentage ?? null
+            markup_percentage: opt.markup_percentage ?? null,
+            ...(opt.sqft_per_piece != null ? { sqft_per_piece: opt.sqft_per_piece } : {})
           }));
           
           const { error: optError } = await supabase
@@ -988,6 +991,11 @@
           <div class="form-group">
             <label class="form-label">Description</label>
             <textarea class="form-input" id="opt-description" rows="3" placeholder="Optional — what's included, notes for quotes, etc.">${escapeHtml(opt?.description || '')}</textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Sq ft per piece (follows Wood type)</label>
+            <input type="number" class="form-input" id="opt-sqft" value="${opt?.sqft_per_piece ?? ''}" step="0.01" min="0" placeholder="Leave blank for a normal fixed price">
+            <small class="text-muted">If set, the price on a quote = this many sq ft x the rate of the Wood type chosen on the same item. The price below is used only when no wood is chosen.</small>
           </div>
           <div class="form-row">
             <div class="form-group">
@@ -1082,6 +1090,11 @@
         const cost = costVal !== '' ? parseFloat(costVal) : null;
         const markupPct = markupVal !== '' ? parseFloat(markupVal) : null;
         const data = { attribute_id: attributeId, name, description, unit_price: unitPrice, pricing_type: pricingType, is_default: isDefault, cost, markup_percentage: markupPct };
+        // sqft_per_piece is only sent when set (or being cleared) so the page works before the column exists
+        const sqftVal = $('#opt-sqft').value;
+        const prevOpt = optionId ? attributes.find(a => a.id === attributeId)?.options?.find(o => o.id === optionId) : null;
+        if (sqftVal !== '') data.sqft_per_piece = parseFloat(sqftVal);
+        else if (prevOpt && prevOpt.sqft_per_piece != null) data.sqft_per_piece = null;
         
         let error;
         if (optionId) {
