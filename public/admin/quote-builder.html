@@ -2089,7 +2089,7 @@
           attrId: attr.id, attrName: attr.name, attr,
           catalogPricingType: attr.catalog_pricing_type || 'each',
           optionId: '',
-          quantity: 1, width: null, height: null, unitPriceOverride: null
+          quantity: 1, width: null, height: null, unitPriceOverride: null, hidden: true
         }));
       
       const PRICING_LABELS = {
@@ -2367,7 +2367,7 @@
                 attrId: attr.id, attrName: attr.name, attr,
                 catalogPricingType: attr.catalog_pricing_type || 'each',
                 optionId: options.length === 1 ? options[0].id : '',
-                quantity: 1, width: null, height: null, unitPriceOverride: null
+                quantity: 1, width: null, height: null, unitPriceOverride: null, hidden: true
               });
               renderAttributeSelectors();
               return;
@@ -2417,7 +2417,7 @@
                   attrId: attr.id, attrName: attr.name, attr,
                   catalogPricingType: attr.catalog_pricing_type || 'each',
                   optionId: optId,
-                  quantity: 1, width: null, height: null, unitPriceOverride: null
+                  quantity: 1, width: null, height: null, unitPriceOverride: null, hidden: true
                 });
               });
               closeModal(selModal);
@@ -2949,7 +2949,7 @@
                 attrId: attr.id, attrName: attr.name, attr,
                 catalogPricingType: attr.catalog_pricing_type || 'each',
                 optionId: options.length === 1 ? options[0].id : '',
-                quantity: 1, width: null, height: null, unitPriceOverride: null
+                quantity: 1, width: null, height: null, unitPriceOverride: null, hidden: true
               });
               renderAttributeSelectors();
               return;
@@ -2999,7 +2999,7 @@
                   attrId: attr.id, attrName: attr.name, attr,
                   catalogPricingType: attr.catalog_pricing_type || 'each',
                   optionId: optId,
-                  quantity: 1, width: null, height: null, unitPriceOverride: null
+                  quantity: 1, width: null, height: null, unitPriceOverride: null, hidden: true
                 });
               });
               closeModal(selModal);
@@ -5386,7 +5386,7 @@
             attrId: attr.id, attrName: attr.name, attr,
             catalogPricingType: attr.catalog_pricing_type || 'each',
             optionId: '',
-            quantity: 1, width: null, height: null, unitPriceOverride: null
+            quantity: 1, width: null, height: null, unitPriceOverride: null, hidden: true
           }));
       }
 
@@ -5653,7 +5653,7 @@
                 attrId: attr.id, attrName: attr.name, attr,
                 catalogPricingType: attr.catalog_pricing_type || 'each',
                 optionId: options.length === 1 ? options[0].id : '',
-                quantity: 1, width: null, height: null, unitPriceOverride: null
+                quantity: 1, width: null, height: null, unitPriceOverride: null, hidden: true
               });
               renderPkgAttributeSelectors();
               return;
@@ -5710,7 +5710,7 @@
                   attrId: attr.id, attrName: attr.name, attr,
                   catalogPricingType: attr.catalog_pricing_type || 'each',
                   optionId: optId,
-                  quantity: 1, width: null, height: null, unitPriceOverride: null
+                  quantity: 1, width: null, height: null, unitPriceOverride: null, hidden: true
                 });
               });
               closeModal(selModal);
