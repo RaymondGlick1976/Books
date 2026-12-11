@@ -2780,7 +2780,7 @@
         const isSq = catT === 'sqft' || opt.pricing_type === 'sqft';
         const measure = isSq ? ((inst.width || 0) * (inst.height || 0)) / 144 : (parseFloat(inst.quantity) || 0);
         const t = tiers.find(x => measure <= x.upto) || tiers[tiers.length - 1];
-        if (t) base = parseFloat(t.price) || 0;
+        if (t) base = t.pct ? Math.round(base * (parseFloat(t.price) || 0)) / 100 : (parseFloat(t.price) || 0);
       }
       return base;
     }

@@ -1029,8 +1029,8 @@
               </div>
               <div>
                 <label class="form-label">Price tiers by quantity</label>
-                <textarea class="form-input" id="opt-tiers" rows="3" placeholder="up to 5: 15&#10;up to 7: 21&#10;up to 999: 30">${escapeHtml((opt?.rules?.tiers || []).map(t => `up to ${t.upto}: ${t.price}`).join('\n'))}</textarea>
-                <small class="text-muted">One tier per line: "up to [quantity]: [price each]". The first tier the quantity fits is used.</small>
+                <textarea class="form-input" id="opt-tiers" rows="3" placeholder="up to 5: 15&#10;up to 7: 90%&#10;up to 999: 80%">${escapeHtml((opt?.rules?.tiers || []).map(t => `up to ${t.upto}: ${t.pct ? t.price + '%' : t.price}`).join('\n'))}</textarea>
+                <small class="text-muted">One tier per line: "up to [quantity]: [price each]". Add % to use a percentage of this variable's price instead of a dollar amount (e.g. "up to 9: 90%"). The first tier the quantity fits is used.</small>
               </div>
               <div>
                 <label class="form-label">Only include when these are on the item</label>
@@ -1152,8 +1152,8 @@
         if (picked('rule-only').length) rules.only_with = picked('rule-only');
         const minV = $('#opt-min').value; if (minV !== '' && parseFloat(minV) > 0) rules.min_charge = parseFloat(minV);
         const waiveV = $('#opt-waive').value; if (waiveV !== '' && parseFloat(waiveV) > 0) rules.waive_over = parseFloat(waiveV);
-        const tiers = $('#opt-tiers').value.split('\n').map(l => l.match(/(\d+(?:\.\d+)?)\s*[:,=]\s*\$?(\d+(?:\.\d+)?)/)).filter(Boolean)
-          .map(m => ({ upto: parseFloat(m[1]), price: parseFloat(m[2]) })).sort((a, b) => a.upto - b.upto);
+        const tiers = $('#opt-tiers').value.split('\n').map(l => l.match(/(\d+(?:\.\d+)?)\s*[:,=]\s*\$?(\d+(?:\.\d+)?)\s*(%)?/)).filter(Boolean)
+          .map(m => (m[3] ? { upto: parseFloat(m[1]), price: parseFloat(m[2]), pct: true } : { upto: parseFloat(m[1]), price: parseFloat(m[2]) })).sort((a, b) => a.upto - b.upto);
         if (tiers.length) rules.tiers = tiers;
         if (Object.keys(rules).length) data.rules = rules;
         else if (prevOpt && prevOpt.rules && Object.keys(prevOpt.rules).length) data.rules = null;
