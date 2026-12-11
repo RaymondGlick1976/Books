@@ -2175,7 +2175,7 @@
                       let priceLabel = '';
                       if (optType === 'percentage') {
                         priceLabel = optPrice ? ` (${optPrice}%)` : '';
-                      } else if (optPrice) {
+                      } else if (optPrice && !(parseFloat(opt.sqft_per_piece) > 0)) {
                         priceLabel = ` ($${optPrice.toFixed(2)})`;
                       }
                       return `
@@ -2413,7 +2413,7 @@
               </div>
               <div style="max-height: 320px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-sm);">
                 ${options.map(opt => {
-                  const price = parseFloat(opt.unit_price ?? 0);
+                  const price = parseFloat(opt.sqft_per_piece) > 0 ? 0 : parseFloat(opt.unit_price ?? 0);
                   const pt = opt.pricing_type || 'each';
                   const priceLabel = pt === 'percentage' ? (price ? ` (${price}%)` : '') : (price ? ` ($${price.toFixed(2)})` : '');
                   return `<label class="form-check" style="display:flex;align-items:center;padding:4px 0;">
@@ -2672,7 +2672,7 @@
         const preId = attr.catalog_required && opts.length ? (opts.find(o => o.is_default) || opts[0]).id : null;
         const rows = (opts.length ? opts : [{ id: '', name: attr.name }]).map(o => {
           const has = attributeInstances.some(i => i.attrId === attr.id && (i.optionId || '') === (o.id || ''));
-          const price = optDefaultPrice(o, attributeInstances);
+          const price = parseFloat(o.sqft_per_piece) > 0 ? 0 : optDefaultPrice(o, attributeInstances);
           const pt = o.pricing_type || 'each';
           const lbl = pt === 'percentage' ? (price ? ` (${price}%)` : '') : (price ? ` ($${price.toFixed(2)})` : '');
           return `<label class="form-check" style="display:flex;align-items:center;padding:3px 0 3px 22px;">
@@ -2863,7 +2863,7 @@
                       let priceLabel = '';
                       if (optType === 'percentage') {
                         priceLabel = optPrice ? ` (${optPrice}%)` : '';
-                      } else if (optPrice) {
+                      } else if (optPrice && !(parseFloat(opt.sqft_per_piece) > 0)) {
                         priceLabel = ` ($${optPrice.toFixed(2)})`;
                       }
                       return `
@@ -3084,7 +3084,7 @@
               </div>
               <div style="max-height: 320px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-sm);">
                 ${options.map(opt => {
-                  const price = parseFloat(opt.unit_price ?? 0);
+                  const price = parseFloat(opt.sqft_per_piece) > 0 ? 0 : parseFloat(opt.unit_price ?? 0);
                   const pt = opt.pricing_type || 'each';
                   const priceLabel = pt === 'percentage' ? (price ? ` (${price}%)` : '') : (price ? ` ($${price.toFixed(2)})` : '');
                   return `<label class="form-check" style="display:flex;align-items:center;padding:4px 0;">
@@ -5609,7 +5609,7 @@
                       let priceLabel = '';
                       if (optType === 'percentage') {
                         priceLabel = optPrice ? ` (${optPrice}%)` : '';
-                      } else if (optPrice) {
+                      } else if (optPrice && !(parseFloat(opt.sqft_per_piece) > 0)) {
                         priceLabel = ` ($${optPrice.toFixed(2)})`;
                       }
                       return `
@@ -5804,7 +5804,7 @@
               </div>
               <div style="max-height: 320px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-sm);">
                 ${options.map(opt => {
-                  const price = parseFloat(opt.unit_price ?? 0);
+                  const price = parseFloat(opt.sqft_per_piece) > 0 ? 0 : parseFloat(opt.unit_price ?? 0);
                   const pt = opt.pricing_type || 'each';
                   const priceLabel = pt === 'percentage' ? (price ? ` (${price}%)` : '') : (price ? ` ($${price.toFixed(2)})` : '');
                   return `<label class="form-check" style="display:flex;align-items:center;padding:4px 0;">
