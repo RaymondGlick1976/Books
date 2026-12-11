@@ -2132,6 +2132,7 @@
       let currentBasePrice = basePrice;
 
       function renderAttributeSelectors() {
+        syncAutoQty(attributeInstances);
         const instancesHtml = attributeInstances.length > 0 ? attributeInstances.map((inst, idx) => {
           const attr = inst.attr;
           const selectedOpt = attr.options?.find(o => o.id === inst.optionId);
@@ -2260,6 +2261,8 @@
 
         let attributeTotal = 0;
 
+        syncAutoQty(attributeInstances);
+
         attributeInstances.forEach(inst => {
           const attr = inst.attr;
           const selectedOpt = attr.options?.find(o => o.id === inst.optionId);
@@ -2329,9 +2332,11 @@
 
         // Quantity changes
         content.querySelectorAll('.attr-qty').forEach(inp => {
+          inp.addEventListener('change', () => { syncAutoQty(attributeInstances); renderAttributeSelectors(); });
           inp.addEventListener('input', (e) => {
             const idx = parseInt(e.target.dataset.idx);
             attributeInstances[idx].quantity = Math.round(parseFloat(e.target.value) || 0);
+            if (autoQtyFor(attributeInstances[idx], attributeInstances) !== null) attributeInstances[idx].qtyManual = true;
 
             const inst = attributeInstances[idx];
             const selectedOpt = inst.attr.options?.find(o => o.id === inst.optionId);
@@ -2590,6 +2595,8 @@
         // Gather all attribute selections with quantities
         const selections = [];
 
+        syncAutoQty(attributeInstances);
+
         attributeInstances.forEach(inst => {
           const attr = inst.attr;
           const selectedOpt = attr.options?.find(o => o.id === inst.optionId);
@@ -2725,6 +2732,31 @@
       updateCount();
     }
 
+    // Installation-style variables take their quantity from other lines (e.g. doors + drawer fronts), unless typed over by hand
+    function autoQtyFor(inst, instances) {
+      const o = inst.attr?.options?.find(x => x.id === inst.optionId);
+      if (!o || !o.qty_source_attr) return null;
+      const src = String(o.qty_source_attr).trim().toLowerCase();
+      const total = (instances || []).filter(i => i !== inst && String(i.attr?.name || '').trim().toLowerCase() === src)
+        .reduce((s, i) => s + (parseFloat(i.quantity) || 0), 0);
+      const div = parseFloat(o.qty_divisor) > 0 ? parseFloat(o.qty_divisor) : 1;
+      return Math.ceil(total / div);
+    }
+    function syncAutoQty(instances) {
+      (instances || []).forEach(inst => {
+        if (inst.qtyManual) return;
+        const n = autoQtyFor(inst, instances);
+        if (n !== null) inst.quantity = n;
+      });
+    }
+    // Reopening a saved line: keep a hand-typed quantity instead of recalculating it
+    function markManualQty(instances) {
+      (instances || []).forEach(inst => {
+        const n = autoQtyFor(inst, instances);
+        if (n !== null && (parseFloat(inst.quantity) || 0) !== n) inst.qtyManual = true;
+      });
+    }
+
     // Variables with sqft_per_piece follow the Wood type chosen on the same item: price = sq ft x wood rate
     function isWoodTypeAttr(attr) { return /^wood type/i.test(String((attr && attr.name) || '').trim()); }
     function optDefaultPrice(opt, instances) {
@@ -2799,6 +2831,7 @@
             hidden: sel.hidden || false
           };
         }).filter(inst => inst.attr);
+        markManualQty(attributeInstances);
       }
 
       // Only show attributes that are checked/assigned for this catalog item.
@@ -2819,6 +2852,7 @@
       const content = createElement('div');
       
       function renderAttributeSelectors() {
+        syncAutoQty(attributeInstances);
         const renderedHtml = attributeInstances.map((inst, idx) => {
           // Skip instances whose attribute isn't checked for this catalog item
           if (!itemAttrIds.has(inst.attrId)) return '';
@@ -2931,6 +2965,8 @@
       function updateTotalPreview() {
         let attributeTotal = 0;
 
+        syncAutoQty(attributeInstances);
+
         attributeInstances.forEach(inst => {
           const attr = inst.attr;
           const selectedOpt = attr.options?.find(o => o.id === inst.optionId);
@@ -3000,9 +3036,11 @@
 
         // Quantity changes
         content.querySelectorAll('.attr-qty').forEach(inp => {
+          inp.addEventListener('change', () => { syncAutoQty(attributeInstances); renderAttributeSelectors(); });
           inp.addEventListener('input', (e) => {
             const idx = parseInt(e.target.dataset.idx);
             attributeInstances[idx].quantity = Math.round(parseFloat(e.target.value) || 0);
+            if (autoQtyFor(attributeInstances[idx], attributeInstances) !== null) attributeInstances[idx].qtyManual = true;
 
             const inst = attributeInstances[idx];
             const selectedOpt = inst.attr.options?.find(o => o.id === inst.optionId);
@@ -3245,6 +3283,8 @@
         // Gather all attribute selections
         const selections = [];
         let attributeTotal = 0;
+
+        syncAutoQty(attributeInstances);
 
         attributeInstances.forEach(inst => {
           const attr = inst.attr;
@@ -5502,6 +5542,7 @@
             hidden: sel.hidden || false
           };
         }).filter(inst => inst.attr);
+        markManualQty(attributeInstances);
       }
       
       // Only offer attributes checked for this item in the catalog (package items are matched to the
@@ -5534,6 +5575,8 @@
         let total = 0;
         const currentBasePrice = parseFloat(content.querySelector('#item-price')?.value) || 0;
 
+        syncAutoQty(attributeInstances);
+
         attributeInstances.forEach(inst => {
           const attr = inst.attr;
           const selectedOpt = attr.options?.find(o => o.id === inst.optionId);
@@ -5565,6 +5608,7 @@
       }
       
       function renderPkgAttributeSelectors() {
+        syncAutoQty(attributeInstances);
         const currentBasePrice = parseFloat(content.querySelector('#item-price')?.value) || 0;
 
         const instancesHtml = attributeInstances.length > 0 ? attributeInstances.map((inst, idx) => {
@@ -5717,9 +5761,11 @@
 
         // Quantity changes
         content.querySelectorAll('.pkg-attr-qty').forEach(inp => {
+          inp.addEventListener('change', () => { syncAutoQty(attributeInstances); renderPkgAttributeSelectors(); });
           inp.addEventListener('input', (e) => {
             const idx = parseInt(e.target.dataset.idx);
             attributeInstances[idx].quantity = Math.round(parseFloat(e.target.value) || 0);
+            if (autoQtyFor(attributeInstances[idx], attributeInstances) !== null) attributeInstances[idx].qtyManual = true;
 
             const inst = attributeInstances[idx];
             const selectedOpt = inst.attr.options?.find(o => o.id === inst.optionId);
@@ -6014,6 +6060,8 @@
         const basePriceVal = parseFloat($('#item-price').value) || 0;
         let attributeTotal = 0;
         const selections = [];
+        
+        syncAutoQty(attributeInstances);
         
         attributeInstances.forEach(inst => {
           const attr = inst.attr;
