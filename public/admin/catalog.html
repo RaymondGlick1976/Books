@@ -615,7 +615,9 @@
 
       // Set current library
       if (!currentLibraryId && libraries.length > 0) {
-        const def = libraries.find(l => l.is_default);
+        let saved = null;
+        try { saved = localStorage.getItem('catalog_last_library'); } catch (e) {}
+        const def = libraries.find(l => l.id === saved) || libraries.find(l => l.is_default);
         currentLibraryId = def ? def.id : libraries[0].id;
       }
 
@@ -641,6 +643,7 @@
 
     $('#library-select').addEventListener('change', (e) => {
       currentLibraryId = e.target.value;
+      try { localStorage.setItem('catalog_last_library', currentLibraryId); } catch (err) {}
       selectedItemId = null;
       selectedAssemblyId = null;
       renderTree();
@@ -1492,6 +1495,7 @@
           if (error) throw error;
           closeModal(modal);
           currentLibraryId = newLib.id;
+          try { localStorage.setItem('catalog_last_library', currentLibraryId); } catch (err) {}
           showToast('Library created', 'success');
           await loadAll();
         } catch (err) {
