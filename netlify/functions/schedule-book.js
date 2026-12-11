@@ -283,21 +283,12 @@ exports.handler = async (event) => {
 
     if (apptError) throw apptError;
 
-    // 5a. Advance the customer's deal to the second pipeline stage (appointment scheduled).
-    // Uses sort_order to stay resilient to renamed/customized stages. No-op if no deal exists
-    // or the deal is already past stage 2.
+    // 5a. Advance the customer's deal to the "appointment booked" stage of ITS OWN pipeline
+    // (found by automation key, not by name or position). No-op if the customer has no deal or the
+    // deal is already at or past that stage.
     try {
-      const { advanceDealStage } = require('./utils');
-      const { data: stages } = await supabase
-        .from('job_stages')
-        .select('stage_id, sort_order')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true })
-        .limit(2);
-      const secondStage = stages?.[1];
-      if (secondStage?.stage_id) {
-        await advanceDealStage(supabase, { customerId, targetStageId: secondStage.stage_id });
-      }
+      const { advanceDealStage, AUTOMATION_KEYS } = require('./utils');
+      await advanceDealStage(supabase, { customerId, targetStageId: AUTOMATION_KEYS.APPOINTMENT_BOOKED });
     } catch (stageErr) {
       console.error('Stage advance failed (non-blocking):', stageErr);
     }

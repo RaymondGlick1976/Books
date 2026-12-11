@@ -175,6 +175,12 @@
                   </div>
 
                   <div class="form-group">
+                    <label class="form-label">Pipeline *</label>
+                    <select id="invoice-pipeline" class="form-select" style="max-width: 320px;"></select>
+                    <p class="form-help" style="margin-top: 4px;">Saving adds this invoice to that pipeline as a deal.</p>
+                  </div>
+
+                  <div class="form-group">
                     <label class="form-label">Title *</label>
                     <input type="text" id="invoice-title" class="form-input" placeholder="e.g., Kitchen Cabinet Refacing" required>
                   </div>
@@ -309,11 +315,13 @@
   </div>
 
   <script src="/js/utils.js"></script>
+  <script src="/js/pipelines.js?v=1"></script>
   <script src="/js/share-link.js"></script>
   <script src="/js/searchable-select.js"></script>
   <script>makeSearchable(document.getElementById('customer-select'), { placeholder: 'Search customers by name or email...' });</script>
   <script>
     let invoiceId = null;
+    let invoicePipelineCount = 0;
     let invoice = null;
     let customers = [];
     let quotes = [];
@@ -375,6 +383,11 @@
       }
       if (!title) {
         showToast('Title is required', 'error');
+        return;
+      }
+      if (invoicePipelineCount > 0 && !$('#invoice-pipeline').value) {
+        if (force) showToast('Please choose a pipeline', 'error');
+        else updateSaveStatus('unsaved', 'Choose a pipeline to save');
         return;
       }
 
@@ -459,6 +472,14 @@
 
           if (itemsErr) throw itemsErr;
         }
+
+        // Put the invoice in the chosen pipeline (uses the quote's deal when there is one)
+        try {
+          await Pipelines.syncDeal({
+            pipelineId: $('#invoice-pipeline').value, invoiceId, quoteId: linkedQuoteId,
+            name: title, customerId, value: total
+          });
+        } catch (e) { console.error('Pipeline sync error:', e); }
 
         // Update local invoice state
         Object.assign(invoice, invoiceData);
@@ -830,8 +851,13 @@
       $('#loading-state').style.display = 'none';
       $('#editor-content').style.display = 'block';
 
+      // Pipeline picker (required when pipelines exist)
+      try {
+        invoicePipelineCount = await Pipelines.initSelect($('#invoice-pipeline'), { invoiceId, quoteId: invoice.quote_id || null });
+      } catch (e) { console.error('Pipeline list error:', e); }
+
       // Wire up dirty tracking on top-level inputs
-      ['customer-select', 'invoice-title', 'invoice-status', 'invoice-due-date',
+      ['customer-select', 'invoice-pipeline', 'invoice-title', 'invoice-status', 'invoice-due-date',
        'invoice-tax-rate', 'invoice-discount-type', 'invoice-discount-value',
        'invoice-quote-link', 'invoice-notes', 'invoice-internal-notes'
       ].forEach(id => {

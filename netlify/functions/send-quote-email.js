@@ -1,6 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 const crypto = require('crypto');
-const { advanceDealStage } = require('./utils');
+const { advanceDealStage, AUTOMATION_KEYS, hasPipelineDeal } = require('./utils');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -17,6 +17,11 @@ exports.handler = async (event) => {
 
     if (!quoteId) {
       return { statusCode: 400, body: JSON.stringify({ error: 'Quote ID required' }) };
+    }
+
+    // A quote must be in a pipeline before it can be sent (saving it in the quote builder puts it there)
+    if (!(await hasPipelineDeal(supabase, { quoteId }))) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'Choose a pipeline for this quote before sending it. Open it in the quote builder, pick a pipeline and save.' }) };
     }
 
     // Get quote with customer info
@@ -244,7 +249,7 @@ exports.handler = async (event) => {
 
     // Advance deal to "Quote Sent" stage
     try {
-      await advanceDealStage(supabase, { quoteId, customerId: customer.id, targetStageId: 'quote-sent' });
+      await advanceDealStage(supabase, { quoteId, customerId: customer.id, targetStageId: AUTOMATION_KEYS.QUOTE_SENT });
     } catch (stageErr) {
       console.error('Stage advance failed (non-blocking):', stageErr);
     }

@@ -160,7 +160,7 @@
           supabase.from('email_templates').select('*').order('name')
         ]);
 
-        stages = stagesRes.data || [];
+        stages = await app.decorateStageLabels(stagesRes.data || []);
         jobs = jobsRes.data || [];
         templates = templatesRes.data || [];
 

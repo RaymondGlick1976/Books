@@ -109,75 +109,110 @@ function generateToken() {
   return require('crypto').randomUUID();
 }
 
-// Advance a deal's pipeline stage forward (never backward).
-// Finds the job by quoteId first, falls back to customerId.
-// Only updates if the target stage's sort_order > current stage's sort_order.
+// Automation keys: every stage has an `automation_key` that is the same in every pipeline
+// (a renamed stage keeps it), so automations never depend on stage names or positions.
+// Each automation moves a deal to the stage with that key IN THE DEAL'S OWN PIPELINE.
+const AUTOMATION_KEYS = {
+  QUOTE_SENT: 'quote-sent',
+  QUOTE_ACCEPTED: 'job-sold',
+  APPOINTMENT_BOOKED: 'measure-scheduled',
+  QUOTE_EXPIRED: 'job-lost'
+};
+
+const stageKey = s => s.automation_key || s.stage_id;
+// Stages without a pipeline (before the pipelines migration) count as one group
+const stagePipeline = s => s.pipeline_id || null;
+
+// Advance a deal forward to the stage with the given automation key in the deal's own pipeline.
+// Finds the deal by quoteId first, falls back to customerId. Only ever moves forward: a deal that
+// is already at or past the target stage (by sort order) is left alone.
+// Returns the stage_id the deal moved to, or null.
 async function advanceDealStage(supabase, { quoteId, customerId, targetStageId }) {
   try {
-    // Find the job
     let job = null;
     if (quoteId) {
       const { data } = await supabase
         .from('jobs')
-        .select('id, stage')
+        .select('id, stage, automations_off')
         .eq('quote_id', quoteId)
         .limit(1)
-        .single();
+        .maybeSingle();
       job = data;
     }
     if (!job && customerId) {
       const { data } = await supabase
         .from('jobs')
-        .select('id, stage')
+        .select('id, stage, automations_off')
         .eq('customer_id', customerId)
         .order('created_at', { ascending: false })
         .limit(1)
-        .single();
+        .maybeSingle();
       job = data;
     }
     if (!job) {
       console.log('[advanceDealStage] No job found for quote:', quoteId, 'customer:', customerId);
-      return;
+      return null;
     }
 
-    // Already at the target stage
-    if (job.stage === targetStageId) return;
-
-    // Get sort_order for current and target stages
-    const { data: stages } = await supabase
+    const { data: allStages } = await supabase
       .from('job_stages')
-      .select('stage_id, sort_order')
-      .in('stage_id', [job.stage, targetStageId]);
-
-    if (!stages || stages.length < 2) {
-      console.log('[advanceDealStage] Could not find both stages:', job.stage, targetStageId);
-      return;
+      .select('*')
+      .order('sort_order', { ascending: true });
+    const stages = allStages || [];
+    const current = stages.find(s => s.stage_id === job.stage);
+    if (!current) {
+      console.log('[advanceDealStage] Current stage not found:', job.stage);
+      return null;
     }
-
-    const currentOrder = stages.find(s => s.stage_id === job.stage)?.sort_order;
-    const targetOrder = stages.find(s => s.stage_id === targetStageId)?.sort_order;
-
-    if (currentOrder == null || targetOrder == null) return;
+    const samePipeline = stages.filter(s => stagePipeline(s) === stagePipeline(current) && s.is_active !== false);
+    const target = samePipeline.find(s => stageKey(s) === targetStageId);
+    if (!target) {
+      console.log('[advanceDealStage] No stage with automation key', targetStageId, 'in the deal\'s pipeline');
+      return null;
+    }
+    if (target.stage_id === job.stage) return null;
 
     // Only move forward
-    if (currentOrder >= targetOrder) {
-      console.log('[advanceDealStage] Skipping: current stage', job.stage, '(order', currentOrder, ') >= target', targetStageId, '(order', targetOrder, ')');
-      return;
+    if ((current.sort_order ?? 0) >= (target.sort_order ?? 0)) {
+      console.log('[advanceDealStage] Skipping: current stage', job.stage, 'is at or past', target.stage_id);
+      return null;
     }
 
     const { error: updateError } = await supabase
       .from('jobs')
-      .update({ stage: targetStageId, updated_at: new Date().toISOString() })
+      .update({ stage: target.stage_id, updated_at: new Date().toISOString() })
       .eq('id', job.id);
 
     if (updateError) {
       console.error('[advanceDealStage] Failed to update job stage:', updateError);
-    } else {
-      console.log('[advanceDealStage] Advanced job', job.id, 'from', job.stage, 'to', targetStageId);
+      return null;
     }
+    console.log('[advanceDealStage] Advanced job', job.id, 'from', job.stage, 'to', target.stage_id);
+    return target.stage_id;
   } catch (err) {
     console.error('[advanceDealStage] Error:', err);
+    return null;
   }
+}
+
+// True when a quote/invoice may be sent: pipelines are not set up yet, or the quote/invoice
+// already sits in a pipeline as a deal. (Saving it in the quote builder / invoice editor creates the deal.)
+async function hasPipelineDeal(supabase, { quoteId, invoiceId }) {
+  try {
+    const { data: pl, error } = await supabase.from('pipelines').select('id').limit(1);
+    if (error || !pl || !pl.length) return true; // pipelines not set up
+    if (invoiceId) {
+      const { data } = await supabase.from('jobs').select('id').eq('invoice_id', invoiceId).limit(1);
+      if (data && data.length) return true;
+      const { data: inv } = await supabase.from('invoices').select('quote_id').eq('id', invoiceId).maybeSingle();
+      if (inv && inv.quote_id) quoteId = inv.quote_id;
+    }
+    if (quoteId) {
+      const { data } = await supabase.from('jobs').select('id').eq('quote_id', quoteId).limit(1);
+      if (data && data.length) return true;
+    }
+    return false;
+  } catch (e) { return true; }
 }
 
 // Email the business owner when a customer accepts a quote (same style as the
@@ -354,4 +389,7 @@ module.exports = {
   clearSessionCookie,
   generateToken,
   advanceDealStage,
+  hasPipelineDeal,
+  AUTOMATION_KEYS,
+  stageKey,
 };

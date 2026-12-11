@@ -2,7 +2,7 @@
 // PUBLIC QUOTE SELECTION - Save optional item and package selections (no login required)
 // =============================================
 
-const { getSupabase, success, error, handleCors, parseBody, advanceDealStage, notifyQuoteAccepted } = require('./utils');
+const { getSupabase, success, error, handleCors, parseBody, advanceDealStage, AUTOMATION_KEYS, notifyQuoteAccepted } = require('./utils');
 const { buildInvoiceLines, invoiceHeaderFromQuote, insertInvoiceLines } = require('./invoice-builder');
 
 exports.handler = async (event) => {
@@ -90,7 +90,7 @@ exports.handler = async (event) => {
 
       // Advance deal to "Quote Accepted" stage
       try {
-        await advanceDealStage(supabase, { quoteId: quote.id, customerId: quote.customer_id, targetStageId: 'job-sold' });
+        await advanceDealStage(supabase, { quoteId: quote.id, customerId: quote.customer_id, targetStageId: AUTOMATION_KEYS.QUOTE_ACCEPTED });
       } catch (stageErr) {
         console.error('Stage advance failed (non-blocking):', stageErr);
       }

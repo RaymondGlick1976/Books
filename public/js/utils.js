@@ -678,7 +678,28 @@ function getStartupPath() {
 window.getStartupPath = getStartupPath;
 window.refreshStartupPage = refreshStartupPage;
 
+// When there is more than one pipeline, append the pipeline name to each stage's label so the
+// same stage name in two pipelines can be told apart (e.g. "Quote Sent · CY Interiors").
+// Display only: pass the stages you loaded from job_stages; nothing is written back.
+async function decorateStageLabels(stages) {
+  try {
+    const supabase = await waitForSupabase();
+    const { data: pipelines, error } = await supabase.from('pipelines').select('id, name, is_default').order('sort_order').order('created_at');
+    if (error || !pipelines || pipelines.length < 2) return stages;
+    const def = (pipelines.find(p => p.is_default) || pipelines[0]).id;
+    const names = {};
+    pipelines.forEach(p => { names[p.id] = p.name; });
+    (stages || []).forEach(s => {
+      if (s._labelDecorated) return;
+      s.label = `${s.label} · ${names[s.pipeline_id || def] || ''}`.replace(/ · $/, '');
+      s._labelDecorated = true;
+    });
+  } catch (e) { /* pipelines not set up: leave labels alone */ }
+  return stages;
+}
+
 window.app = {
+  decorateStageLabels,
   CONFIG,
   waitForSupabase,
   getStartupPath,
