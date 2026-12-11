@@ -1,6 +1,7 @@
 -- Migration: start the HCD Books library fresh with two items
 --   1. Archives every existing library item and pricing attribute (hidden, NOT deleted).
---   2. Adds items "Cabinet Renovation" and "New Cabinets" with their attributes and variables.
+--   2. Creates library "Homestead Cabinet Design" with folders "Cabinet Renovations" and "New Cabinets", and adds items
+--      "Cabinet Renovation" (in its folder) and "New Cabinets" (in its folder) with their attributes and variables.
 -- Needs the archive columns (database/migration-archive-library.sql); they are added below if missing.
 -- Prices that already exist in HCD Books (the rates the Cabinet Estimator reads) are copied from those rows
 -- by id, so nothing is retyped. Safe to re-run: it does nothing if "Cabinet Renovation" is already live.
@@ -19,7 +20,7 @@ $$ SELECT COALESCE((SELECT pricing_type FROM public.pricing_attribute_options WH
 
 DO $$
 DECLARE
-  lib_id uuid;
+  lib_id uuid; fold_ren uuid; fold_new uuid;
   it_ren uuid; it_new uuid;
   a_wood uuid; a_overlay uuid; a_doors uuid; a_hinges uuid; a_dbox uuid; a_pull uuid; a_trash uuid; a_lazy uuid;
   a_ends uuid; a_backs uuid; a_mold uuid; a_fee uuid; a_boxes uuid; a_inst uuid; a_face uuid;
@@ -29,19 +30,32 @@ BEGIN
     RETURN;
   END IF;
 
-  SELECT id INTO lib_id FROM public.libraries WHERE is_default LIMIT 1;
-  IF lib_id IS NULL THEN SELECT id INTO lib_id FROM public.libraries ORDER BY sort_order, name LIMIT 1; END IF;
+  -- library "Homestead Cabinet Design" and its two folders (reused if they already exist)
+  SELECT id INTO lib_id FROM public.libraries WHERE lower(name) = 'homestead cabinet design' LIMIT 1;
+  IF lib_id IS NULL THEN
+    INSERT INTO public.libraries (name, is_default, sort_order)
+      VALUES ('Homestead Cabinet Design', false, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM public.libraries))
+      RETURNING id INTO lib_id;
+  END IF;
+  SELECT id INTO fold_ren FROM public.library_folders WHERE library_id = lib_id AND parent_id IS NULL AND lower(name) = 'cabinet renovations' LIMIT 1;
+  IF fold_ren IS NULL THEN
+    INSERT INTO public.library_folders (library_id, name, sort_order) VALUES (lib_id, 'Cabinet Renovations', 1) RETURNING id INTO fold_ren;
+  END IF;
+  SELECT id INTO fold_new FROM public.library_folders WHERE library_id = lib_id AND parent_id IS NULL AND lower(name) = 'new cabinets' LIMIT 1;
+  IF fold_new IS NULL THEN
+    INSERT INTO public.library_folders (library_id, name, sort_order) VALUES (lib_id, 'New Cabinets', 2) RETURNING id INTO fold_new;
+  END IF;
 
   -- 1. archive everything that exists now
   UPDATE public.items_catalog SET is_archived = true WHERE NOT is_archived;
   UPDATE public.pricing_attributes SET is_archived = true WHERE NOT is_archived;
 
   -- 2. items
-  INSERT INTO public.items_catalog (name, description, library_id, is_active, sort_order)
-    VALUES ('Cabinet Renovation', 'Reface or refinish existing cabinets: doors, drawer fronts, hinges, drawers, pullouts, ends, backs and moldings.', lib_id, true, 1)
+  INSERT INTO public.items_catalog (name, description, library_id, folder_id, is_active, sort_order)
+    VALUES ('Cabinet Renovation', 'Reface or refinish existing cabinets: doors, drawer fronts, hinges, drawers, pullouts, ends, backs and moldings.', lib_id, fold_ren, true, 1)
     RETURNING id INTO it_ren;
-  INSERT INTO public.items_catalog (name, description, library_id, is_active, sort_order)
-    VALUES ('New Cabinets', 'New plywood cabinet boxes with face frames, doors, drawers and installation.', lib_id, true, 2)
+  INSERT INTO public.items_catalog (name, description, library_id, folder_id, is_active, sort_order)
+    VALUES ('New Cabinets', 'New plywood cabinet boxes with face frames, doors, drawers and installation.', lib_id, fold_new, true, 2)
     RETURNING id INTO it_new;
 
   -- 3. attributes and their variables
