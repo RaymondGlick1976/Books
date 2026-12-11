@@ -2170,7 +2170,7 @@
                   <select class="form-select attr-select" data-idx="${idx}">
                     <option value="">-- Select --</option>
                     ${(attr.options || []).sort((a,b) => (a.sort_order || 0) - (b.sort_order || 0)).map(opt => {
-                      const optPrice = parseFloat(opt.unit_price ?? opt.flat_adjustment ?? 0);
+                      const optPrice = optDefaultPrice(opt, attributeInstances);
                       const optType = opt.pricing_type || 'each';
                       let priceLabel = '';
                       if (optType === 'percentage') {
@@ -2672,7 +2672,7 @@
         const preId = attr.catalog_required && opts.length ? (opts.find(o => o.is_default) || opts[0]).id : null;
         const rows = (opts.length ? opts : [{ id: '', name: attr.name }]).map(o => {
           const has = attributeInstances.some(i => i.attrId === attr.id && (i.optionId || '') === (o.id || ''));
-          const price = parseFloat(o.unit_price ?? 0);
+          const price = optDefaultPrice(o, attributeInstances);
           const pt = o.pricing_type || 'each';
           const lbl = pt === 'percentage' ? (price ? ` (${price}%)` : '') : (price ? ` ($${price.toFixed(2)})` : '');
           return `<label class="form-check" style="display:flex;align-items:center;padding:3px 0 3px 22px;">
@@ -2858,7 +2858,7 @@
                   <select class="form-select attr-select" data-idx="${idx}">
                     <option value="">-- Select --</option>
                     ${(attr.options || []).sort((a,b) => (a.sort_order || 0) - (b.sort_order || 0)).map(opt => {
-                      const optPrice = parseFloat(opt.unit_price ?? opt.flat_adjustment ?? 0);
+                      const optPrice = optDefaultPrice(opt, attributeInstances);
                       const optType = opt.pricing_type || 'each';
                       let priceLabel = '';
                       if (optType === 'percentage') {
@@ -5604,7 +5604,7 @@
                   <select class="form-select pkg-attr-select" data-idx="${idx}">
                     <option value="">-- Select --</option>
                     ${(attr.options || []).sort((a,b) => (a.sort_order || 0) - (b.sort_order || 0)).map(opt => {
-                      const optPrice = parseFloat(opt.unit_price ?? opt.flat_adjustment ?? 0);
+                      const optPrice = optDefaultPrice(opt, attributeInstances);
                       const optType = opt.pricing_type || 'each';
                       let priceLabel = '';
                       if (optType === 'percentage') {
