@@ -657,6 +657,9 @@
         cost: opt.cost ?? null,
         markup_percentage: opt.markup_percentage ?? null,
         sqft_per_piece: opt.sqft_per_piece ?? null,
+        qty_source_attr: opt.qty_source_attr ?? null,
+        qty_divisor: opt.qty_divisor ?? null,
+        rules: opt.rules ?? null,
         move,
         sourceId: opt.id
       };
@@ -681,6 +684,8 @@
           cost: item.cost,
           markup_percentage: item.markup_percentage,
           ...(item.sqft_per_piece != null ? { sqft_per_piece: item.sqft_per_piece } : {}),
+          ...(item.qty_source_attr ? { qty_source_attr: item.qty_source_attr, qty_divisor: item.qty_divisor } : {}),
+          ...(item.rules ? { rules: item.rules } : {}),
           is_default: false,
           sort_order: attr.options.length
         });
@@ -947,7 +952,9 @@
             sort_order: index,
             cost: opt.cost ?? null,
             markup_percentage: opt.markup_percentage ?? null,
-            ...(opt.sqft_per_piece != null ? { sqft_per_piece: opt.sqft_per_piece } : {})
+            ...(opt.sqft_per_piece != null ? { sqft_per_piece: opt.sqft_per_piece } : {}),
+            ...(opt.qty_source_attr ? { qty_source_attr: opt.qty_source_attr, qty_divisor: opt.qty_divisor } : {}),
+            ...(opt.rules ? { rules: opt.rules } : {})
           }));
           
           const { error: optError } = await supabase
@@ -971,6 +978,10 @@
       const isEdit = !!opt;
       const existingPrice = opt?.unit_price ?? opt?.flat_adjustment ?? 0;
       const existingCost = opt?.cost ?? '';
+      const ruleAttrNames = [...new Set(attributes.filter(a => a.id !== attributeId && !a.is_archived).map(a => a.name))].sort((a, b) => a.localeCompare(b));
+      const ruleChecks = (cls, picked) => ruleAttrNames.length
+        ? `<div style="display:flex;flex-wrap:wrap;gap:4px 14px;">${ruleAttrNames.map(n => `<label class="form-check" style="display:inline-flex;align-items:center;"><input type="checkbox" class="${cls}" value="${escapeHtml(n)}" ${(picked || []).includes(n) ? 'checked' : ''}><span>${escapeHtml(n)}</span></label>`).join('')}</div>`
+        : '<span class="text-muted">No other attributes.</span>';
       // Use option's markup if set, otherwise fall back to parent attribute's default
       const existingMarkup = opt?.markup_percentage ?? attr?.default_markup_percentage ?? '';
 
@@ -995,6 +1006,44 @@
             <input type="number" class="form-input" id="opt-sqft" value="${opt?.sqft_per_piece ?? ''}" step="0.01" min="0" placeholder="Leave blank for a normal fixed price">
             <small class="text-muted">If set, the price on a quote = this many sq ft x the rate of the Wood type chosen on the same item. The price below is used only when no wood is chosen.</small>
           </div>
+          <details class="form-group" id="opt-rules" ${(opt?.qty_source_attr || (opt?.rules && Object.keys(opt.rules).length)) ? 'open' : ''}>
+            <summary style="cursor:pointer;font-weight:600;">Pricing rules (optional)</summary>
+            <div style="margin-top:var(--space-sm);display:grid;gap:var(--space-md);">
+              <div>
+                <label class="form-label">Quantity follows other lines</label>
+                <div style="display:flex;gap:var(--space-sm);">
+                  <select class="form-select" id="opt-qty-src"><option value="">None (type the quantity)</option>${ruleAttrNames.map(n => `<option value="${escapeHtml(n)}" ${opt?.qty_source_attr === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('')}</select>
+                  <input type="number" class="form-input" id="opt-qty-div" value="${opt?.qty_divisor ?? ''}" step="0.01" min="0" placeholder="divide by" style="max-width:110px;">
+                </div>
+                <small class="text-muted">Quantity = total quantity of that attribute's lines, divided by the number (rounded up). E.g. installation = doors + drawer fronts.</small>
+              </div>
+              <div>
+                <label class="form-label">Percentage of other lines</label>
+                <div>${ruleChecks('rule-pct', opt?.rules?.percent_of)}</div>
+                <small class="text-muted">Use with price type Percentage. The % is taken on the line totals of the ticked attributes instead of the base price.</small>
+              </div>
+              <div>
+                <label class="form-label">Minimum charge</label>
+                <input type="number" class="form-input" id="opt-min" value="${opt?.rules?.min_charge ?? ''}" step="0.01" min="0" placeholder="e.g. 250" style="max-width:160px;">
+                <small class="text-muted">If this line's total is above $0 but below this, it is charged this amount.</small>
+              </div>
+              <div>
+                <label class="form-label">Price tiers by quantity</label>
+                <textarea class="form-input" id="opt-tiers" rows="3" placeholder="up to 5: 15&#10;up to 7: 21&#10;up to 999: 30">${escapeHtml((opt?.rules?.tiers || []).map(t => `up to ${t.upto}: ${t.price}`).join('\n'))}</textarea>
+                <small class="text-muted">One tier per line: "up to [quantity]: [price each]". The first tier the quantity fits is used.</small>
+              </div>
+              <div>
+                <label class="form-label">Only include when these are on the item</label>
+                <div>${ruleChecks('rule-only', opt?.rules?.only_with)}</div>
+                <small class="text-muted">If none of the ticked attributes are on the item, this line charges $0.</small>
+              </div>
+              <div>
+                <label class="form-label">Waive when other lines exceed</label>
+                <input type="number" class="form-input" id="opt-waive" value="${opt?.rules?.waive_over ?? ''}" step="0.01" min="0" placeholder="e.g. 5000" style="max-width:160px;">
+                <small class="text-muted">If the other lines on the item add up to more than this amount, this line is $0.</small>
+              </div>
+            </div>
+          </details>
           <div class="form-row">
             <div class="form-group">
               <label class="form-label">Cost</label>
@@ -1093,6 +1142,21 @@
         const prevOpt = optionId ? attributes.find(a => a.id === attributeId)?.options?.find(o => o.id === optionId) : null;
         if (sqftVal !== '') data.sqft_per_piece = parseFloat(sqftVal);
         else if (prevOpt && prevOpt.sqft_per_piece != null) data.sqft_per_piece = null;
+        // Pricing rules (columns are only sent when used, or when clearing a previous value)
+        const qtySrc = $('#opt-qty-src').value;
+        if (qtySrc) { data.qty_source_attr = qtySrc; data.qty_divisor = parseFloat($('#opt-qty-div').value) || 1; }
+        else if (prevOpt && prevOpt.qty_source_attr) { data.qty_source_attr = null; data.qty_divisor = null; }
+        const rules = {};
+        const picked = cls => [...document.querySelectorAll('.' + cls + ':checked')].map(c => c.value);
+        if (picked('rule-pct').length) rules.percent_of = picked('rule-pct');
+        if (picked('rule-only').length) rules.only_with = picked('rule-only');
+        const minV = $('#opt-min').value; if (minV !== '' && parseFloat(minV) > 0) rules.min_charge = parseFloat(minV);
+        const waiveV = $('#opt-waive').value; if (waiveV !== '' && parseFloat(waiveV) > 0) rules.waive_over = parseFloat(waiveV);
+        const tiers = $('#opt-tiers').value.split('\n').map(l => l.match(/(\d+(?:\.\d+)?)\s*[:,=]\s*\$?(\d+(?:\.\d+)?)/)).filter(Boolean)
+          .map(m => ({ upto: parseFloat(m[1]), price: parseFloat(m[2]) })).sort((a, b) => a.upto - b.upto);
+        if (tiers.length) rules.tiers = tiers;
+        if (Object.keys(rules).length) data.rules = rules;
+        else if (prevOpt && prevOpt.rules && Object.keys(prevOpt.rules).length) data.rules = null;
         
         let error;
         if (optionId) {
