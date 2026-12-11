@@ -985,9 +985,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const cachedColor = localStorage.getItem('brand_color');
   if (cachedColor) applyBrandColor(cachedColor);
 
+  // The side menu never shows the logo; it shows the business name instead
+  document.querySelectorAll('.sidebar-logo [data-brand-logo]').forEach(img => { img.style.display = 'none'; });
+  showSidebarBusinessName(localStorage.getItem('brand_company_name'));
+
   // Apply cached brand logo immediately to prevent flash
   const cachedLogo = localStorage.getItem('brand_logo_url');
-  document.querySelectorAll('[data-brand-logo]').forEach(img => {
+  brandLogoImgs().forEach(img => {
     if (cachedLogo) { img.src = cachedLogo; img.style.display = ''; }
     else { img.style.display = 'none'; }
   });
@@ -1000,20 +1004,45 @@ document.addEventListener('DOMContentLoaded', () => {
 // BRAND SETTINGS
 // =============================================
 
+// Logo images outside the side menu (the side menu shows the business name instead)
+function brandLogoImgs() {
+  return [...document.querySelectorAll('[data-brand-logo]')].filter(img => !img.closest('.sidebar-logo'));
+}
+
+// Business name shown at the top of the side menu in place of the logo
+function showSidebarBusinessName(name) {
+  const side = document.querySelector('.sidebar-logo');
+  if (!side || !name) return;
+  let el = side.querySelector('.sidebar-org-name');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'sidebar-org-name';
+    el.style.cssText = 'color:#fff;font-weight:700;font-size:1.05rem;line-height:1.2;padding:4px 0;';
+    side.appendChild(el);
+  }
+  el.textContent = name;
+}
+
 async function loadBrandSettings() {
   try {
     const supabase = await waitForSupabase();
-    const { data: settings, error } = await supabase
+    const { data: rows, error } = await supabase
       .from('settings')
-      .select('value')
-      .eq('key', 'branding')
-      .maybeSingle();
+      .select('key, value')
+      .in('key', ['branding', 'company']);
     
     if (error) {
       console.log('Brand settings query error:', error.message);
       return;
     }
     
+    const settings = (rows || []).find(r => r.key === 'branding');
+    const companyName = (rows || []).find(r => r.key === 'company')?.value?.name;
+    if (companyName) {
+      localStorage.setItem('brand_company_name', companyName);
+      showSidebarBusinessName(companyName);
+    }
+
     if (settings?.value) {
       const branding = settings.value;
       if (branding.color) {
@@ -1023,13 +1052,13 @@ async function loadBrandSettings() {
       // Apply logo
       if (branding.logo_url) {
         localStorage.setItem('brand_logo_url', branding.logo_url);
-        document.querySelectorAll('[data-brand-logo]').forEach(img => {
+        brandLogoImgs().forEach(img => {
           img.src = branding.logo_url;
           img.style.display = '';
         });
       } else {
         localStorage.removeItem('brand_logo_url');
-        document.querySelectorAll('[data-brand-logo]').forEach(img => {
+        brandLogoImgs().forEach(img => {
           img.style.display = 'none';
         });
       }
@@ -1037,7 +1066,7 @@ async function loadBrandSettings() {
       // No branding saved in DB — clear stale cache so CSS defaults apply
       localStorage.removeItem('brand_color');
       localStorage.removeItem('brand_logo_url');
-      document.querySelectorAll('[data-brand-logo]').forEach(img => {
+      brandLogoImgs().forEach(img => {
         img.style.display = 'none';
       });
     }
