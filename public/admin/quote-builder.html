@@ -4921,6 +4921,7 @@
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ 
                 quoteId: savedQuote.id,
+                senderUserId: getCurrentUser()?.id,
                 customMessage: customMessage || '',
                 customSubject: customSubject || '',
                 cc: cc || '',

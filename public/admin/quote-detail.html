@@ -1913,6 +1913,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               quoteId: quote.id,
+              senderUserId: getCurrentUser()?.id,
               customMessage: customMessage || undefined,
               customSubject: customSubject || undefined,
               cc: cc || undefined,
