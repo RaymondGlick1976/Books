@@ -238,7 +238,7 @@
       <header class="app-header" style="flex-wrap: wrap;">
         <div class="pipeline-header" style="flex: 1; min-width: 0;">
           <div class="pipeline-actions">
-            <div class="pipeline-switch" id="pipeline-switch" style="display:none;" title="Switch pipeline"></div>
+            <div class="pipeline-switch" id="pipeline-switch" style="display:none;" title="Switch pipeline and calendar"></div>
             <div class="view-toggle">
               <button class="active" data-view="pipeline">Pipeline</button>
               <button data-view="calendar">Calendar</button>
@@ -497,6 +497,7 @@
       <div class="modal-body">
         <form id="appt-form">
           <input type="hidden" id="appt-id">
+          <div class="form-group" id="appt-calendar-group" style="display:none;"><label class="form-label">Calendar</label><select id="appt-calendar" class="form-input"></select></div>
           <div class="form-group"><label class="form-label">Appointment Type</label><select id="appt-type" class="form-input"></select></div>
           <div class="form-group"><label class="form-label">Title *</label><input type="text" id="appt-title" class="form-input" required placeholder="e.g., Measure for Smith Kitchen"></div>
           <div class="grid grid-cols-2 gap-lg">
@@ -505,7 +506,7 @@
             <div class="form-group"><label class="form-label">Time</label><input type="time" id="appt-time" class="form-input"></div>
           </div>
           <div class="form-group"><label class="form-label">Customer (optional)</label><select id="appt-customer" class="form-input"><option value="">No customer selected</option></select></div>
-          <div class="form-group"><label class="form-label">Link to Deal (optional)</label><select id="appt-deal" class="form-input"><option value="">No deal linked</option></select></div>
+          <div class="form-group"><label class="form-label">Link to Deal (optional)</label><select id="appt-deal" class="form-input" onchange="apptDealChanged()"><option value="">No deal linked</option></select></div>
           <div class="form-group"><label class="form-label">Location</label><input type="text" id="appt-location" class="form-input" placeholder="Address or location"></div>
           <div class="form-group"><label class="form-label">Notes</label><textarea id="appt-notes" class="form-input" rows="2"></textarea></div>
           <div id="appt-new-options" style="display:none; border-top: 1px solid var(--color-border); padding-top: var(--space-md); margin-top: var(--space-md);">
@@ -612,6 +613,8 @@
     let selectedStages = new Set(); // For stage filtering
     let pipelines = [], allStages = [], allDeals = [];
     let currentPipelineId = localStorage.getItem('current_pipeline_id') || null;
+    // One calendar per pipeline: on once appointments.pipeline_id exists (the pipeline-calendars migration)
+    let calendarsReady = false;
     // Completed / lost stages (copies in other pipelines end with the same id, e.g. "pm-completed")
     const isClosedStage = id => {
       const st = (typeof allStages !== 'undefined' ? allStages : []).find(s => s.stage_id === id);
@@ -676,6 +679,10 @@
           return true;
         });
         emailTemplates = templatesRes.data || [];
+        try {
+          const probe = await supabase.from('appointments').select('pipeline_id').limit(1);
+          calendarsReady = !probe.error && pipelines.length > 0;
+        } catch (e) { calendarsReady = false; }
         try {
           const { data: seqs } = await supabase.from('email_sequences').select('stage_id').eq('is_active', true);
           activeSequenceStages = new Set((seqs || []).map(s => s.stage_id));
@@ -743,6 +750,21 @@
     }
 
     function currentPipeline() { return pipelines.find(p => p.id === currentPipelineId) || null; }
+
+    // ---- Calendars: each pipeline has its own; switching the pipeline switches the calendar ----
+    function apptPipelineId(appt) { return (appt && appt.pipeline_id && pipelines.some(p => p.id === appt.pipeline_id)) ? appt.pipeline_id : defaultPipelineId(); }
+    function calendarAppointments() { return calendarsReady ? appointments.filter(a => apptPipelineId(a) === currentPipelineId) : appointments; }
+    function dealPipelineId(dealId) {
+      const deal = allDeals.find(d => d.id === dealId);
+      const st = deal && allStages.find(x => x.stage_id === deal.stage);
+      return st ? stagePipelineId(st) : null;
+    }
+    // Linking a deal puts the appointment on that deal's pipeline calendar
+    function apptDealChanged() {
+      if (!calendarsReady) return;
+      const pid = dealPipelineId($('#appt-deal').value);
+      if (pid) $('#appt-calendar').value = pid;
+    }
 
     async function renameCurrentPipeline(name) {
       const pl = currentPipeline(); name = (name || '').trim();
@@ -881,6 +903,8 @@
       }
       $('#deal-quote').innerHTML = '<option value="">None</option>' + quotes.map(q => `<option value="${q.id}">${q.quote_number} - ${q.title}</option>`).join('');
       $('#appt-type').innerHTML = appointmentTypes.map(t => `<option value="${t.id}">${t.icon} ${t.name}</option>`).join('');
+      $('#appt-calendar').innerHTML = pipelines.map(p => `<option value="${p.id}">${escapeAttr(p.name)}</option>`).join('');
+      $('#appt-calendar-group').style.display = (calendarsReady && pipelines.length > 1) ? '' : 'none';
       $('#appt-deal').innerHTML = '<option value="">No deal linked</option>' + allDeals.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
       setupCustomerSearch();
     }
@@ -2429,6 +2453,7 @@
         $('#appt-time').value = appt.appointment_time || '';
         $('#appt-customer').value = appt.customer_id || '';
         $('#appt-deal').value = appt.deal_id || '';
+        $('#appt-calendar').value = apptPipelineId(appt) || '';
         $('#appt-location').value = appt.location || '';
         $('#appt-notes').value = appt.notes || '';
         // Show email button if appointment has customer with email
@@ -2463,6 +2488,7 @@
         $('#appt-form').reset();
         $('#appt-id').value = '';
         if (typeId) $('#appt-type').value = typeId;
+        $('#appt-calendar').value = currentPipelineId || '';
         $('#appt-date').value = new Date().toISOString().split('T')[0];
         $('#appt-send-email').checked = true;
         $('#appt-sync-gcal').checked = true;
@@ -2528,6 +2554,10 @@
       if (appt.location) {
         infoHtml += `<div class="deal-view-field"><label>Location</label><p>${appt.location}</p></div>`;
       }
+      if (calendarsReady && pipelines.length > 1) {
+        const cal = pipelines.find(p => p.id === apptPipelineId(appt));
+        if (cal) infoHtml += `<div class="deal-view-field"><label>Calendar</label><p>${escapeAttr(cal.name)}</p></div>`;
+      }
       if (deal) {
         infoHtml += `<div class="deal-view-field"><label>Deal</label><p><a href="javascript:void(0)" onclick="closeApptView();openDealView(allDeals.find(d=>d.id==='${deal.id}'))" style="color:var(--color-primary);text-decoration:none;">${deal.name}</a></p></div>`;
       }
@@ -2554,6 +2584,7 @@
       const id = $('#appt-id').value;
       const data = { appointment_type_id: $('#appt-type').value || null, title: $('#appt-title').value, appointment_date: $('#appt-date').value, appointment_end_date: $('#appt-end-date').value || null, appointment_time: $('#appt-time').value || null, customer_id: $('#appt-customer').value || null, deal_id: $('#appt-deal').value || null, location: $('#appt-location').value, notes: $('#appt-notes').value, updated_at: new Date().toISOString() };
       if (!data.title || !data.appointment_date) { showToast('Title and date are required', 'error'); return; }
+      if (calendarsReady) data.pipeline_id = $('#appt-calendar').value || currentPipelineId || defaultPipelineId();
       if (data.appointment_end_date && data.appointment_end_date < data.appointment_date) { showToast('End date cannot be before the start date', 'error'); return; }
       // Same start and end is just a single day
       if (data.appointment_end_date === data.appointment_date) data.appointment_end_date = null;
@@ -2588,7 +2619,7 @@
                 if (sendEmail && !confirmResult.email_sent) emailFailed = true;
               } catch (e) { console.error('Confirmation/GCal failed:', e); if (syncGcal) gcalFailed = true; if (sendEmail) emailFailed = true; }
             }
-            closeApptModal(); await loadData(); renderCalendar();
+            closeApptModal(); await loadData(); if (calendarsReady && data.pipeline_id && data.pipeline_id !== currentPipelineId) switchPipeline(data.pipeline_id); renderCalendar();
             if (gcalFailed && emailFailed) {
               showToast('Appointment saved but email and GCal sync failed', 'warning');
             } else if (gcalFailed) {
@@ -2601,7 +2632,7 @@
             return;
           }
         }
-        closeApptModal(); await loadData(); renderCalendar(); showToast(id ? 'Appointment updated' : 'Appointment created', 'success');
+        closeApptModal(); await loadData(); if (calendarsReady && data.pipeline_id && data.pipeline_id !== currentPipelineId) switchPipeline(data.pipeline_id); renderCalendar(); showToast(id ? 'Appointment updated' : 'Appointment created', 'success');
       }
       catch (err) { console.error(err); showToast('Failed to save appointment', 'error'); }
     }
@@ -2913,7 +2944,7 @@
       const add = (dateStr, item) => { if (!events[dateStr]) events[dateStr] = []; events[dateStr].push(item); };
       const ranges = [];
 
-      appointments.forEach(appt => {
+      calendarAppointments().forEach(appt => {
         if (!appt.appointment_date) return;
         const type = appt.appointment_types || appointmentTypes.find(t => t.id === appt.appointment_type_id);
         const isCancelled = appt.status === 'cancelled';
