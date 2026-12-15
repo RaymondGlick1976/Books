@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const { getUserSender, sendAsUser } = require('./user-sender');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -194,10 +195,12 @@ exports.handler = async (event) => {
         const emailSubject = `Your ${typeName} Appointment Confirmation`;
 
         if (process.env.RESEND_API_KEY) {
-          const res = await fetch('https://api.resend.com/emails', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ from: `${companyName} <${fromEmail}>`, to: [appt.customers.email], subject: emailSubject, html: customerHtml })
+          const { response: res } = await sendAsUser({
+            apiKey: process.env.RESEND_API_KEY,
+            sender: await getUserSender(supabase, event),
+            from: `${companyName} <${fromEmail}>`,
+            replyTo: null,
+            message: { to: [appt.customers.email], subject: emailSubject, html: customerHtml }
           });
           if (res.ok) {
             results.email_sent = true;

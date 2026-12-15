@@ -1145,6 +1145,29 @@ window.applyBrandColor = applyBrandColor;
 
 // Export auth functions
 window.getCurrentUser = getCurrentUser;
+
+// Tell our own serverless functions which user is sending, so emails a user sends
+// go out from that user's own address with a copy to them (see netlify/functions/user-sender.js).
+(function () {
+  if (window.__appUserFetchWrapped) return;
+  window.__appUserFetchWrapped = true;
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = function (input, init = {}) {
+    try {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      const path = url.startsWith(location.origin) ? url.slice(location.origin.length) : url;
+      if (path.startsWith('/api/') || path.startsWith('/.netlify/functions/')) {
+        const user = getCurrentUser();
+        if (user && user.id) {
+          const headers = new Headers(init.headers || (typeof input !== 'string' && input ? input.headers : undefined) || {});
+          if (!headers.has('X-App-User')) headers.set('X-App-User', user.id);
+          init = Object.assign({}, init, { headers });
+        }
+      }
+    } catch (e) { /* never block a request */ }
+    return nativeFetch(input, init);
+  };
+})();
 window.isLoggedIn = isLoggedIn;
 window.hasPermission = hasPermission;
 window.canAcceptQuotes = canAcceptQuotes;

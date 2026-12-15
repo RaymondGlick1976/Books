@@ -11,6 +11,7 @@
 // =============================================
 
 const { getSupabase, success, error, handleCors, parseBody } = require('./utils');
+const { getUserSender, sendAsUser } = require('./user-sender');
 
 const PORTAL_TOKEN_DAYS = 30;
 const RATE_LIMIT_PER_HOUR = 5;
@@ -145,7 +146,8 @@ exports.handler = async (event) => {
     results.email = { status: 'failed', error: 'No real email on file' };
     await logSend('email', customer.email || '', 'failed', 'No real email on file');
   } else {
-    const r = await sendPortalEmail({ to: customer.email, firstName, businessName, brandColor, message, link, company, replyTo });
+    const sender = await getUserSender(supabase, event);
+    const r = await sendPortalEmail({ to: customer.email, firstName, businessName, brandColor, message, link, company, replyTo, sender });
     results.email = r.ok ? { status: 'sent' } : { status: 'failed', error: r.error };
     await logSend('email', customer.email, r.ok ? 'sent' : 'failed', r.ok ? null : r.error);
   }
@@ -161,7 +163,7 @@ exports.handler = async (event) => {
 };
 
 // Branded portal-link email. Mirrors the style used by portal-login.js.
-async function sendPortalEmail({ to, firstName, businessName, brandColor, message, link, company, replyTo }) {
+async function sendPortalEmail({ to, firstName, businessName, brandColor, message, link, company, replyTo, sender }) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { ok: false, error: 'Email is not configured (RESEND_API_KEY is missing).' };
 
@@ -191,18 +193,14 @@ async function sendPortalEmail({ to, firstName, businessName, brandColor, messag
 
   let res;
   try {
-    res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: `${businessName} <${company.from_email || company.email || process.env.FROM_EMAIL || 'noreply@homesteadcabinetdesign.com'}>`,
-        ...(replyTo ? { reply_to: replyTo } : {}),
-        to,
-        subject: `Your ${businessName} customer portal`,
-        html,
-        text: message,
-      }),
-    });
+    // Sent from the user's own address, with a copy to them (see user-sender.js)
+    ({ response: res } = await sendAsUser({
+      apiKey,
+      sender,
+      from: `${businessName} <${company.from_email || company.email || process.env.FROM_EMAIL || 'noreply@homesteadcabinetdesign.com'}>`,
+      replyTo,
+      message: { to, subject: `Your ${businessName} customer portal`, html, text: message }
+    }));
   } catch (err) {
     return { ok: false, error: err.message || 'Email send failed' };
   }

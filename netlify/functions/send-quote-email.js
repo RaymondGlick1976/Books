@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const { getUserSender, sendAsUser } = require('./user-sender');
 const crypto = require('crypto');
 const { advanceDealStage, AUTOMATION_KEYS, hasPipelineDeal } = require('./utils');
 
@@ -201,65 +202,15 @@ exports.handler = async (event) => {
     // Use custom subject if provided, then template subject, then default
     const emailSubject = customSubject || resolvedSubject;
 
-    // Who is sending: quotes go out from the user's own quote email and they get a copy.
-    let senderName = '';
-    let senderEmail = '';
-    if (senderUserId) {
-      try {
-        const { data: sender } = await supabase.from('app_users')
-          .select('name, sender_email').eq('id', senderUserId).eq('is_active', true).maybeSingle();
-        senderName = (sender?.name || '').trim();
-        senderEmail = String(sender?.sender_email || '').trim().toLowerCase();
-      } catch (senderErr) {
-        console.error('Could not load sender details (non-blocking):', senderErr);
-      }
-    }
-    if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(senderEmail)) senderEmail = '';
-
-    const splitList = (v) => String(v || '').split(',').map(e => e.trim()).filter(Boolean);
-    const ccList = splitList(cc);
-    if (senderEmail
-        && senderEmail !== String(customer.email || '').trim().toLowerCase()
-        && !ccList.some(e => e.toLowerCase() === senderEmail)) {
-      ccList.push(senderEmail);
-    }
-    const bccList = splitList(bcc);
-
-    const sendVia = (from, replyTo) => fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from,
-        ...(replyTo ? { reply_to: replyTo } : {}),
-        to: customer.email,
-        ...(ccList.length ? { cc: ccList } : {}),
-        ...(bccList.length ? { bcc: bccList } : {}),
-        subject: emailSubject,
-        html: emailHtml
-      })
+    // Sent from the user's own address, with a copy to them (see user-sender.js)
+    const sender = await getUserSender(supabase, event, senderUserId);
+    const { response, sentFrom, cc: copiedTo } = await sendAsUser({
+      apiKey: resendApiKey,
+      sender,
+      from: `${companyName} <${companyEmail}>`,
+      replyTo: null,
+      message: { to: customer.email, cc, bcc, subject: emailSubject, html: emailHtml }
     });
-
-    // First try the user's own address. Resend only accepts addresses on a domain that is
-    // verified in the Resend account, so if that is refused, send from the company address
-    // with replies going to the user instead.
-    const companyFrom = `${companyName} <${companyEmail}>`;
-    let sentFrom = senderEmail || null;
-    let response;
-    if (senderEmail) {
-      const displayName = String(senderName || companyName).replace(/[<>"]/g, '').trim() || companyName;
-      response = await sendVia(`${displayName} <${senderEmail}>`, null);
-      if (!response.ok) {
-        const firstError = await response.json().catch(() => ({}));
-        console.warn('Could not send from', senderEmail, '- using the company address:', firstError);
-        sentFrom = null;
-        response = await sendVia(companyFrom, senderEmail);
-      }
-    } else {
-      response = await sendVia(companyFrom, null);
-    }
 
     const result = await response.json();
 
@@ -300,7 +251,7 @@ exports.handler = async (event) => {
 
     return {
       statusCode: 200,
-      body: JSON.stringify({ success: true, emailId: result.id, sentFrom, copiedTo: ccList })
+      body: JSON.stringify({ success: true, emailId: result.id, sentFrom, copiedTo })
     };
 
   } catch (err) {
