@@ -674,6 +674,8 @@
       return hasPermission('can_manage_users') ? `user_id.eq.${me.id},user_id.is.null` : `user_id.eq.${me.id}`;
     }
 
+    let todayOpenCount = 0;
+
     async function loadTodayPreview() {
       const container = $('#today-preview');
       if (!container) return;
@@ -688,6 +690,7 @@
           .limit(50);
         if (error) throw error;
         const open = data || [];
+        todayOpenCount = open.length;
         $('#today-count').textContent = open.length ? `(${open.length})` : '';
         if (!open.length) {
           container.innerHTML = '<p class="text-muted mb-0">Nothing on your list for today.</p>';
@@ -699,9 +702,9 @@
           const meta = [jobName, t.due_date ? 'Due ' + formatDate(t.due_date + 'T12:00:00', { year: undefined }) : ''].filter(Boolean).join(' · ');
           return `
             <div style="display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--color-border-light);">
-              <input type="checkbox" onchange="completeTodayTodo('${t.id}')" title="Mark done" style="width: 18px; height: 18px; margin-top: 3px; cursor: pointer;">
+              <input type="checkbox" onchange="toggleTodayTodo('${t.id}', this)" title="Mark done" style="width: 18px; height: 18px; margin-top: 3px; cursor: pointer;">
               <div style="flex: 1; min-width: 0;">
-                <div style="white-space: pre-wrap;">${escapeHtml(t.title)}</div>
+                <div data-todo-title style="white-space: pre-wrap;">${escapeHtml(t.title)}</div>
                 ${meta ? `<div class="text-sm text-muted">${escapeHtml(meta)}</div>` : ''}
               </div>
             </div>`;
@@ -714,17 +717,29 @@
       }
     }
 
-    async function completeTodayTodo(id) {
+    // Checking a to-do strikes it through and leaves it in the list (uncheck to undo)
+    async function toggleTodayTodo(id, box) {
+      const done = box.checked;
+      const row = box.parentElement;
+      const paint = (isDone) => {
+        row.style.opacity = isDone ? '0.55' : '';
+        const title = row.querySelector('[data-todo-title]');
+        if (title) title.style.textDecoration = isDone ? 'line-through' : '';
+      };
+      paint(done);
       try {
         const supabase = await app.waitForSupabase();
         const now = new Date().toISOString();
-        const { error } = await supabase.from('todos').update({ is_done: true, done_at: now, updated_at: now }).eq('id', id);
+        const { error } = await supabase.from('todos').update({ is_done: done, done_at: done ? now : null, updated_at: now }).eq('id', id);
         if (error) throw error;
+        todayOpenCount += done ? -1 : 1;
+        $('#today-count').textContent = todayOpenCount > 0 ? `(${todayOpenCount})` : '';
       } catch (err) {
         console.error(err);
         showToast('Failed to update to-do', 'error');
+        box.checked = !done;
+        paint(!done);
       }
-      loadTodayPreview();
     }
   </script>
 </body>
