@@ -109,6 +109,12 @@
       border-color: var(--color-accent);
     }
     
+    /* Bundles are hidden unless Settings > Quote Settings > "Show Bundles" is on,
+       or the quote already has bundles (see applyBundleVisibility). */
+    body.no-bundles .bundle-ui {
+      display: none !important;
+    }
+
     /* Package styles */
     .packages-section {
       margin-top: var(--space-lg);
@@ -473,7 +479,7 @@
     .picker-row .price { margin-left: auto; color: var(--color-text-muted); font-size: 0.85rem; white-space: nowrap; }
   </style>
 </head>
-<body>
+<body class="no-bundles">
   <script>
     // Permission check before page loads
     const user = JSON.parse(localStorage.getItem('app_user') || 'null');
@@ -727,7 +733,7 @@
             </div>
             
             <!-- Bundles Section -->
-            <div class="card mb-xl">
+            <div class="card mb-xl bundle-ui">
               <div class="card-header">
                 <h3 class="card-title">Bundles</h3>
                 <div class="btn-group">
@@ -760,7 +766,7 @@
             <!-- Line Items -->
             <div class="card mb-xl">
               <div class="card-header">
-                <h3 class="card-title">Additional Line Items</h3>
+                <h3 class="card-title">Quote Items</h3>
                 <div class="btn-group">
                   <button class="btn btn-secondary btn-sm" id="add-from-catalog-btn">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1356,6 +1362,7 @@
         
         // Load default terms
         await loadDefaultTerms();
+        loadBundleSetting();
 
         // Footer link buttons for new quotes (existing quotes load after loadQuote)
         if (!quoteId) loadFooterButtonDefs();
@@ -3612,7 +3619,7 @@
         row.appendChild(editCell);
         
         // Add to bundle (pick a bundle or make a new one; size and options go with the item)
-        const bundleCell = createElement('div');
+        const bundleCell = createElement('div', { className: 'bundle-ui' });
         bundleCell.appendChild(createElement('button', {
           className: 'btn btn-ghost btn-sm',
           title: 'Add to bundle',
@@ -5090,6 +5097,31 @@
     
     let packages = [];
     let packagesEnabled = false; // Will be computed automatically based on packages.length
+
+    // Bundles on/off: Settings > Quote Settings > "Show Bundles in the quote builder"
+    // (settings key 'quotes', value.show_bundles). Off by default.
+    let showBundlesSetting = false;
+
+    // A quote that already has bundles always shows the bundle UI, because bundles change the total.
+    function applyBundleVisibility() {
+      const show = showBundlesSetting || packages.length > 0;
+      document.body.classList.toggle('no-bundles', !show);
+    }
+
+    async function loadBundleSetting() {
+      try {
+        const supabase = await app.waitForSupabase();
+        const { data } = await supabase
+          .from('settings')
+          .select('value')
+          .eq('key', 'quotes')
+          .maybeSingle();
+        showBundlesSetting = data?.value?.show_bundles === true;
+      } catch (e) {
+        showBundlesSetting = false;
+      }
+      applyBundleVisibility();
+    }
     
     function updatePackagesUI() {
       const emptyNotice = $('#empty-packages');
@@ -5114,6 +5146,7 @@
     
     function renderPackages() {
       const container = $('#packages-container');
+      applyBundleVisibility();
       
       if (packages.length === 0) {
         container.innerHTML = '';
