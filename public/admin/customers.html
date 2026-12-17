@@ -845,7 +845,18 @@
         const { data: { session } } = await supabase.auth.getSession();
         if (session) headers['Authorization'] = 'Bearer ' + session.access_token;
       } catch (e) { /* the function will ask the user to sign in again */ }
-      const res = await fetch('/api/portal-send', { method: 'POST', headers, body: JSON.stringify(payload) });
+      let res = await fetch('/api/portal-send', { method: 'POST', headers, body: JSON.stringify(payload) });
+      // A tab paused in the background can send a login that has run out: renew it once and retry
+      if (res.status === 401 && headers['Authorization']) {
+        try {
+          const supabase = await app.waitForSupabase();
+          const { data: r } = await supabase.auth.refreshSession();
+          if (r?.session?.access_token) {
+            headers['Authorization'] = 'Bearer ' + r.session.access_token;
+            res = await fetch('/api/portal-send', { method: 'POST', headers, body: JSON.stringify(payload) });
+          }
+        } catch (e) { /* fall through to the error below */ }
+      }
       const data = await res.json().catch(() => ({}));
       return { ok: res.ok, data };
     }
