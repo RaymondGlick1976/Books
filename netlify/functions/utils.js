@@ -115,7 +115,7 @@ function generateToken() {
 const AUTOMATION_KEYS = {
   QUOTE_SENT: 'quote-sent',
   QUOTE_ACCEPTED: 'job-sold',
-  APPOINTMENT_BOOKED: 'measure-scheduled',
+  APPOINTMENT_BOOKED: 'appointment-booked',
   QUOTE_EXPIRED: 'job-lost'
 };
 
