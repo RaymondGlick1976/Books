@@ -311,7 +311,9 @@
             can_edit_pipeline: data.app_roles?.can_edit_pipeline || false,
             // Default ON: only an explicit false on the role turns these off
             can_view_print_sheets: data.app_roles?.can_view_print_sheets !== false,
-            can_view_catalog: data.app_roles?.can_view_catalog !== false
+            can_view_catalog: data.app_roles?.can_view_catalog !== false,
+            // Manage Time Clock follows Manage Users until the role has its own setting
+            can_manage_time: data.app_roles?.can_manage_time ?? (data.app_roles?.can_manage_users || false)
           }
         }));
         

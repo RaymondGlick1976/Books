@@ -10,6 +10,16 @@ const CONFIG = {
   SITE_URL: '__SITE_URL__'
 };
 
+// A device in Time Clock kiosk mode (a shared shop tablet) only ever shows the time clock.
+// Kiosk mode is turned on and off from the Time Clock page; leaving it needs a manager PIN.
+try {
+  if (localStorage.getItem('time_clock_kiosk') === '1'
+      && window.location.pathname.startsWith('/admin/')
+      && !/\/admin\/(time-clock|login)(\.html)?$/.test(window.location.pathname)) {
+    window.location.replace('/admin/time-clock.html');
+  }
+} catch (e) { /* non-critical */ }
+
 // =============================================
 // SUPABASE CLIENT
 // =============================================
@@ -654,6 +664,7 @@ function throttle(func, limit) {
 const STARTUP_PAGES = {
   'today': '/admin/today.html',
   'team-chat': '/admin/team-chat.html',
+  'time-clock': '/admin/time-clock.html',
   'dashboard': '/admin/index.html',
   'pipeline': '/admin/pipeline.html'
 };
@@ -769,6 +780,8 @@ function getCurrentUser() {
       ['can_view_print_sheets', 'can_view_catalog'].forEach(key => {
         if (user.permissions[key] === undefined) user.permissions[key] = true;
       });
+      // Manage Time Clock: a session saved before it existed follows Manage Users
+      if (user.permissions.can_manage_time === undefined) user.permissions.can_manage_time = !!user.permissions.can_manage_users;
     }
     return user;
   } catch {
@@ -882,6 +895,7 @@ function applyRoleRestrictions() {
     '/admin/pipeline.html': 'can_view_pipeline',
     '/admin/catalog.html': 'can_view_catalog',
     '/admin/spec-sheets.html': 'can_view_print_sheets',
+    '/admin/timesheets.html': 'can_manage_time',
     '/admin/booking-forms.html': 'can_access_settings'
   };
   
@@ -1481,5 +1495,41 @@ window.initMobileMenu = initMobileMenu;
     document.addEventListener('DOMContentLoaded', injectTeamChatNavItem);
   } else {
     injectTeamChatNavItem();
+  }
+})();
+
+// =============================================
+// TIME CLOCK NAV ITEM (open to every logged-in user)
+// =============================================
+(function () {
+  function injectTimeClockNavItem() {
+    if (!window.location.pathname.includes('/admin/')) return;
+    if (window.location.pathname.includes('/admin/login.html')) return;
+    if (!getCurrentUser()) return;
+    if (document.querySelector('a.sidebar-nav-link[href="/admin/time-clock.html"]')) return;
+
+    const li = document.createElement('li');
+    li.className = 'sidebar-nav-item';
+    const isActive = /\/admin\/(time-clock|timesheets)(\.html)?$/.test(window.location.pathname);
+    li.innerHTML = '<a href="/admin/time-clock.html" class="sidebar-nav-link' + (isActive ? ' active' : '') + '">'
+      + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
+      + '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'
+      + '</svg>Time Clock</a>';
+
+    // After Team Chat (added just above), otherwise after Today, otherwise first in the menu
+    const anchor = document.querySelector('a.sidebar-nav-link[href="/admin/team-chat.html"]')
+      || document.querySelector('a.sidebar-nav-link[href="/admin/today.html"]');
+    if (anchor) {
+      anchor.closest('li').after(li);
+    } else {
+      const navList = document.querySelector('ul.sidebar-nav');
+      if (navList) navList.prepend(li);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', injectTimeClockNavItem);
+  } else {
+    injectTimeClockNavItem();
   }
 })();
