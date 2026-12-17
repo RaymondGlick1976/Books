@@ -847,8 +847,13 @@ function isShopManager() {
   return !canAccessSettings();
 }
 
-function logout() {
+async function logout() {
   localStorage.removeItem('app_user');
+  // End the business login too, so the next person has to sign in with their own username + PIN
+  try {
+    const supabase = await waitForSupabase();
+    await supabase.auth.signOut();
+  } catch (e) { /* ignore */ }
   window.location.href = '/admin/login.html';
 }
 
@@ -1025,6 +1030,23 @@ async function verifySupabaseSession() {
       rememberTimeClockReturn();
       window.location.href = '/admin/login.html';
     } else {
+      // Everyone signs in with a username + PIN. A session saved before usernames existed, or for
+      // someone who still has none, goes back to sign-in to choose one.
+      const cached = getCurrentUser();
+      if (cached && !cached.username) {
+        const { data: row, error: rowErr } = await supabase.from('app_users')
+          .select('username, is_active').eq('id', cached.id).maybeSingle();
+        if (!rowErr && (!row || !row.username || !row.is_active)) {
+          localStorage.removeItem('app_user');
+          rememberTimeClockReturn();
+          window.location.href = '/admin/login.html' + (row && row.is_active ? '?method=setup' : '');
+          return;
+        }
+        if (!rowErr && row.username) {
+          cached.username = row.username;
+          localStorage.setItem('app_user', JSON.stringify(cached));
+        }
+      }
       // Pick up the startup page and side menu choices saved by someone else since sign-in
       refreshStartupPage();
     }

@@ -2746,7 +2746,7 @@
               <div style="width: 36px; height: 36px; border-radius: 50%; background: var(--color-primary); color: white; display: flex; align-items: center; justify-content: center; font-weight: 600;">
                 ${user.name.charAt(0).toUpperCase()}
               </div>
-              <span style="flex: 1; font-weight: 500;">${user.name}</span>
+              <span style="flex: 1; font-weight: 500;">${escapeHtml(user.name)}<span style="display:block; font-size: 0.75rem; font-weight: 400; color: var(--color-text-muted);">${user.username ? 'Username: ' + escapeHtml(user.username) : '<span style="color:var(--color-warning,#b45309)">No username yet (chosen at next sign-in)</span>'}</span></span>
               <span class="badge badge-info">${user.app_roles?.name || 'No Role'}</span>
               ${user.last_login ? `<span style="font-size: 0.75rem; color: var(--color-text-muted);">Last login: ${formatDate(user.last_login)}</span>` : ''}
               <label style="display: flex; align-items: center; gap: var(--space-xs); font-size: 0.75rem; color: var(--color-text-muted);">
@@ -2834,9 +2834,14 @@
           <input type="text" id="user-name" class="form-input" value="${user?.name || ''}" placeholder="e.g., John Smith">
         </div>
         <div class="form-group">
+          <label class="form-label">Username${isEdit ? '' : ' *'}</label>
+          <input type="text" id="user-username" class="form-input" value="${escapeHtml(user?.username || '')}" placeholder="e.g., jsmith" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="30">
+          <div class="form-help">What this person types to sign in. 3–30 characters: letters, numbers, dot, dash or underscore.</div>
+        </div>
+        <div class="form-group">
           <label class="form-label">${isEdit ? 'New PIN (leave blank to keep current)' : 'PIN *'}</label>
           <input type="password" id="user-pin" class="form-input" placeholder="••••" maxlength="10">
-          <div class="form-help">4-10 digit PIN for login</div>
+          <div class="form-help">4-10 digit PIN for sign-in. Saving a new PIN also clears any lockout.</div>
         </div>
         <div class="form-group">
           <label class="form-label">Email for Sending</label>
@@ -2894,6 +2899,16 @@
           showToast('Role is required', 'error');
           return;
         }
+
+        const username = ($('#user-username').value || '').trim().toLowerCase();
+        if ((username || !isEdit) && !/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username)) {
+          showToast('Username must be 3–30 characters: letters, numbers, dot, dash or underscore', 'error');
+          return;
+        }
+        if (username && appUsers.some(u => u.id !== user?.id && (u.username || '').toLowerCase() === username)) {
+          showToast('That username is already taken', 'error');
+          return;
+        }
         
         try {
           const supabase = await app.waitForSupabase();
@@ -2912,7 +2927,8 @@
             }
             data.hourly_rate = rate;
           }
-          if (pin) data.pin = pin;
+          if (pin) { data.pin = pin; data.pin_failed_attempts = 0; data.pin_locked_until = null; }
+          if (username) data.username = username;
           
           if (isEdit) {
             const { error } = await supabase.from('app_users').update(data).eq('id', user.id);
