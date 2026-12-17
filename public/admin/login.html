@@ -319,7 +319,7 @@
         
         // Land on the page chosen in Settings → Startup Page (Today by default)
         await app.refreshStartupPage();
-        window.location.href = app.getStartupPath();
+        window.location.href = (window.takeAfterLoginPath && takeAfterLoginPath()) || app.getStartupPath();
         
       } catch (err) {
         console.error('Login error:', err);
@@ -348,7 +348,7 @@
         const existingUser = localStorage.getItem('app_user');
         if (existingUser) {
           await app.refreshStartupPage();
-          window.location.href = app.getStartupPath();
+          window.location.href = (window.takeAfterLoginPath && takeAfterLoginPath()) || app.getStartupPath();
         } else {
           document.getElementById('user-list').style.display = 'block';
           loadUsers();

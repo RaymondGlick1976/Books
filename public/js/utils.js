@@ -857,11 +857,28 @@ function requireAuth() {
   if (window.location.pathname.includes('/admin/login.html')) return;
   
   if (!isLoggedIn()) {
+    rememberTimeClockReturn();
     window.location.href = '/admin/login.html';
     return false;
   }
   return true;
 }
+
+// Someone who opens the Time Clock from a link or a home screen icon and has to sign in first
+// should land back on the Time Clock, not on the startup page.
+function rememberTimeClockReturn() {
+  try {
+    if (/\/admin\/time-clock(\.html)?$/.test(window.location.pathname)) sessionStorage.setItem('after_login', '/admin/time-clock.html');
+  } catch (e) { /* non-critical */ }
+}
+function takeAfterLoginPath() {
+  try {
+    const path = sessionStorage.getItem('after_login');
+    sessionStorage.removeItem('after_login');
+    return path === '/admin/time-clock.html' ? path : null;   // only ever our own page
+  } catch (e) { return null; }
+}
+window.takeAfterLoginPath = takeAfterLoginPath;
 
 function requirePermission(permission) {
   if (!requireAuth()) return false;
@@ -1005,6 +1022,7 @@ async function verifySupabaseSession() {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) {
       localStorage.removeItem('app_user');
+      rememberTimeClockReturn();
       window.location.href = '/admin/login.html';
     } else {
       // Pick up the startup page and side menu choices saved by someone else since sign-in
