@@ -40,7 +40,10 @@ exports.handler = async (event) => {
   const body = parseBody(event);
   const username = String(body.username || '').trim().toLowerCase();
   const pin = String(body.pin || '').trim();
-  if (!USERNAME_RE.test(username) || !/^\d{4,10}$/.test(pin)) return error(BAD, 401);
+  // Why a sign-in was refused goes to the function log (never the PIN itself)
+  const refuse = (why) => { console.warn(`[pin-login] refused "${username.slice(0, 40)}": ${why}`); return error(BAD, 401); };
+  if (!USERNAME_RE.test(username)) return refuse('username not in the allowed format');
+  if (!/^\d{4,10}$/.test(pin)) return refuse(`PIN is not 4-10 digits (length ${pin.length})`);
 
   try {
     const admin = getSupabase();
@@ -48,7 +51,8 @@ exports.handler = async (event) => {
       .select('*, app_roles(*)').eq('username', username).limit(1);
     if (findErr) throw findErr;
     const row = rows && rows[0];
-    if (!row || !row.is_active) return error(BAD, 401);
+    if (!row) return refuse('no team member has this username');
+    if (!row.is_active) return refuse('team member is inactive');
 
     if (row.pin_locked_until && new Date(row.pin_locked_until) > new Date()) {
       return error(`Too many wrong tries. Try again in ${LOCK_MINUTES} minutes, or ask your admin to reset your PIN.`, 429);
@@ -61,7 +65,7 @@ exports.handler = async (event) => {
         pin_failed_attempts: lock ? 0 : attempts,
         pin_locked_until: lock ? new Date(Date.now() + LOCK_MINUTES * 60 * 1000).toISOString() : null
       }).eq('id', row.id);
-      return error(BAD, 401);
+      return refuse(`wrong PIN (try ${attempts})`);
     }
 
     // Open the shared login without its password: a one-time link made and used right here

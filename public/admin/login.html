@@ -135,8 +135,8 @@
 
       <!-- Username + PIN: how everyone signs in -->
       <div id="pin-login-section" style="display: none;">
-        <input type="text" id="login-username" class="form-input" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" style="margin-bottom: var(--space-sm);">
-        <input type="password" id="login-pin" class="form-input" placeholder="PIN" inputmode="numeric" pattern="[0-9]*" maxlength="10" autocomplete="current-password">
+        <input type="text" id="login-username" name="crm-username" class="form-input" placeholder="Username" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="margin-bottom: var(--space-sm);">
+        <input type="password" id="login-pin" name="crm-pin" class="form-input" placeholder="PIN" inputmode="numeric" pattern="[0-9]*" maxlength="10" autocomplete="one-time-code">
         <button class="btn btn-primary" id="pin-login-btn" style="width: 100%; margin-top: var(--space-md);" onclick="pinLogin()">Sign In</button>
         <div class="login-error" id="pin-login-error"></div>
         <p style="text-align: center; font-size: 0.75rem; color: var(--color-text-muted); margin-top: var(--space-md);">Forgot your PIN? Ask your admin to reset it.</p>
@@ -240,7 +240,7 @@
     // --- Username + PIN (checked on the server, which then opens the business login) ---
     async function pinLogin() {
       const username = document.getElementById('login-username').value.trim().toLowerCase();
-      const pin = document.getElementById('login-pin').value.trim();
+      const pin = document.getElementById('login-pin').value.replace(/\D/g, '');
       const errEl = document.getElementById('pin-login-error');
       const btn = document.getElementById('pin-login-btn');
       errEl.textContent = '';
