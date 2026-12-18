@@ -50,6 +50,12 @@ function initSupabase() {
 }
 
 // Wait for Supabase to load with timeout
+// The sign-in page can be served as /admin/login.html or /admin/login (Netlify pretty URLs).
+// Treat both as the sign-in page, so it is never redirected to itself (which drops ?method=setup).
+function isLoginPage() {
+  return /\/admin\/login(\.html)?\/?$/.test(window.location.pathname);
+}
+
 function waitForSupabase(timeout = 10000) {
   return new Promise((resolve, reject) => {
     // Already available
@@ -859,7 +865,7 @@ async function logout() {
 
 function requireAuth() {
   // Skip auth check on login page
-  if (window.location.pathname.includes('/admin/login.html')) return;
+  if (isLoginPage()) return;
   
   if (!isLoggedIn()) {
     rememberTimeClockReturn();
@@ -1021,7 +1027,7 @@ function applyRoleRestrictions() {
 // RLS enforces this server-side; this check just gives a clean redirect
 // instead of empty data when the session is missing/expired.
 async function verifySupabaseSession() {
-  if (window.location.pathname.includes('/admin/login.html')) return;
+  if (isLoginPage()) return;
   try {
     const supabase = await waitForSupabase();
     const { data: { session } } = await supabase.auth.getSession();
@@ -1389,7 +1395,7 @@ function initMobileMenu() {
 // refreshed from the settings table at sign-in and on every page load). This only tidies the menu: it is not a
 // permission, and a hidden page still opens from a link. Settings itself can never be hidden.
 function applySidebarMenuSetting() {
-  if (!window.location.pathname.includes('/admin/') || window.location.pathname.includes('/admin/login.html')) return;
+  if (!window.location.pathname.includes('/admin/') || isLoginPage()) return;
   let hidden = [];
   try { hidden = JSON.parse(localStorage.getItem('sidebar_hidden') || '[]') || []; } catch (e) { hidden = []; }
   document.querySelectorAll('.app-sidebar a.sidebar-nav-link').forEach(a => {
@@ -1493,7 +1499,7 @@ window.initMobileMenu = initMobileMenu;
 
   function injectTeamChatNavItem() {
     if (!window.location.pathname.includes('/admin/')) return;
-    if (window.location.pathname.includes('/admin/login.html')) return;
+    if (isLoginPage()) return;
     if (!getCurrentUser()) return;
 
     let link = document.querySelector('a.sidebar-nav-link[href="/admin/team-chat.html"]');
@@ -1544,7 +1550,7 @@ window.initMobileMenu = initMobileMenu;
 (function () {
   function injectTimeClockNavItem() {
     if (!window.location.pathname.includes('/admin/')) return;
-    if (window.location.pathname.includes('/admin/login.html')) return;
+    if (isLoginPage()) return;
     if (!getCurrentUser()) return;
     if (document.querySelector('a.sidebar-nav-link[href="/admin/time-clock.html"]')) return;
 
