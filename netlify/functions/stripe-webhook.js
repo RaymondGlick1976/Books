@@ -5,7 +5,7 @@
 const Stripe = require('stripe');
 const { buildInvoiceLines, invoiceHeaderFromQuote, insertInvoiceLines } = require('./invoice-builder');
 const { Resend } = require('resend');
-const { getSupabase, success, error, notifyQuoteAccepted } = require('./utils');
+const { getSupabase, success, error, notifyQuoteAccepted, notifyPaymentReceived } = require('./utils');
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'POST') {
@@ -219,7 +219,10 @@ async function handlePaymentSuccess(supabase, paymentIntent) {
       .eq('id', invoice_id)
       .single();
 
-    // Send confirmation
+    // Email the owner first, on its own, so a customer-email problem can't block it
+    await notifyPaymentReceived(supabase, { invoiceId: invoice_id, amount: paymentAmount, stripePaymentId: paymentIntent.id });
+
+    // Send confirmation to the customer
     try {
       await sendPaymentConfirmation(supabase, invoice.customer_id, paymentAmount, updatedInvoice || invoice);
     } catch (emailErr) {
@@ -243,7 +246,7 @@ async function sendPaymentConfirmation(supabase, customerId, amount, invoice) {
     .eq('id', customerId)
     .single();
 
-  if (!customer || !process.env.RESEND_API_KEY) return;
+  if (!customer || !customer.email || !process.env.RESEND_API_KEY) return;
 
   // Get company settings for from email
   const { data: settings } = await supabase
@@ -270,7 +273,7 @@ async function sendPaymentConfirmation(supabase, customerId, amount, invoice) {
           <p style="color: rgba(255,255,255,0.8); margin: 5px 0 0; font-size: 14px;">Thank you for your payment!</p>
         </div>
         <div style="padding: 30px; background: #f8fafc;">
-          <p style="color: #1e293b;">Hi ${customer.name.split(' ')[0]},</p>
+          <p style="color: #1e293b;">Hi ${(customer.name || '').split(' ')[0] || 'there'},</p>
           <p style="color: #475569;">Thank you for your payment of <strong style="color: #6366f1;">$${amount.toFixed(2)}</strong>.</p>
           <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin: 20px 0;">
             <p style="margin: 5px 0; color: #475569;"><strong>Invoice:</strong> ${invoice.invoice_number}</p>
@@ -286,19 +289,4 @@ async function sendPaymentConfirmation(supabase, customerId, amount, invoice) {
       </div>
     `,
   });
-  
-  // Email to admin
-  if (process.env.ADMIN_EMAIL) {
-    await resend.emails.send({
-      from: `${companyName} <${fromEmail}>`,
-      to: process.env.ADMIN_EMAIL,
-      subject: `Payment Received: $${amount.toFixed(2)} from ${customer.name}`,
-      html: `
-        <p>Payment received from ${customer.name} (${customer.email})</p>
-        <p><strong>Amount:</strong> $${amount.toFixed(2)}</p>
-        <p><strong>Invoice:</strong> ${invoice.invoice_number}</p>
-        <p><strong>Remaining Balance:</strong> $${parseFloat(invoice.amount_due).toFixed(2)}</p>
-      `,
-    });
-  }
 }

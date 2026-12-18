@@ -376,8 +376,116 @@ async function notifyQuoteAccepted(supabase, quoteId, { paymentMethod, amountPai
   }
 }
 
+// Email the owner when a customer pays an invoice online.
+// Same recipient rules as notifyQuoteAccepted (Settings → notification email),
+// honors the "Payment received" notification toggle, logs to email_logs,
+// and never sends twice for the same Stripe payment.
+async function notifyPaymentReceived(supabase, { invoiceId, amount, stripePaymentId } = {}) {
+  try {
+    const [{ data: companySettings }, { data: notifSettings }] = await Promise.all([
+      supabase.from('settings').select('value').eq('key', 'company').maybeSingle(),
+      supabase.from('settings').select('value').eq('key', 'notifications').maybeSingle()
+    ]);
+    const company = companySettings?.value || {};
+    const notifications = notifSettings?.value || {};
+    if (notifications.payment_received === false) {
+      console.log('[notifyPaymentReceived] Payment received notifications disabled');
+      return;
+    }
+    const notificationEmail = company.notification_email || company.email || process.env.ADMIN_EMAIL;
+    if (!notificationEmail) {
+      console.log('[notifyPaymentReceived] No notification email configured');
+      return;
+    }
+
+    const { data: invoice } = await supabase
+      .from('invoices')
+      .select('id, invoice_number, title, total, amount_paid, amount_due, customer_id')
+      .eq('id', invoiceId)
+      .maybeSingle();
+    if (!invoice) return;
+
+    // Don't send twice for the same payment (Stripe can retry webhooks)
+    if (stripePaymentId) {
+      const { data: already } = await supabase
+        .from('email_logs')
+        .select('id')
+        .eq('email_type', 'payment_received_notification')
+        .eq('status', 'sent')
+        .ilike('body', `%${stripePaymentId}%`)
+        .limit(1);
+      if (already && already.length > 0) {
+        console.log('[notifyPaymentReceived] Already notified for', stripePaymentId);
+        return;
+      }
+    }
+
+    const { data: customer } = await supabase
+      .from('customers').select('name, email, phone').eq('id', invoice.customer_id).maybeSingle();
+
+    const money = (n) => `$${(parseFloat(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const customerName = customer?.name || 'Customer';
+    const fromEmail = company.from_email || company.email || process.env.FROM_EMAIL || 'noreply@homesteadcabinetdesign.com';
+    const companyName = company.name || 'Homestead Cabinet Design';
+    const siteUrl = (process.env.SITE_URL || 'https://hcdbooks.netlify.app').replace(/\/+$/, '');
+    const invLabel = invoice.invoice_number ? `#${invoice.invoice_number}` : invoice.id;
+
+    const emailSubject = `💵 Payment Received: ${money(amount)} from ${customerName} - Invoice ${invLabel}`;
+    let emailBody = `A customer paid an invoice online.\n\n`;
+    emailBody += `=== Payment ===\n`;
+    emailBody += `Amount: ${money(amount)} (card, online)\n`;
+    emailBody += `Invoice: ${invLabel}${invoice.title ? ' - ' + invoice.title : ''}\n`;
+    emailBody += `Invoice Total: ${money(invoice.total)}\n`;
+    emailBody += `Paid to Date: ${money(invoice.amount_paid)}\n`;
+    emailBody += `Remaining Balance: ${money(invoice.amount_due)}\n`;
+    emailBody += `\n=== Customer ===\n`;
+    emailBody += `Name: ${customerName}\n`;
+    emailBody += `Email: ${customer?.email || 'Not provided'}\n`;
+    emailBody += `Phone: ${customer?.phone || 'Not provided'}\n`;
+    emailBody += `\nReceived: ${new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })}\n`;
+    if (stripePaymentId) emailBody += `Stripe payment: ${stripePaymentId}\n`;
+    emailBody += `\n---\nView the invoice: ${siteUrl}/admin/invoice-editor.html?id=${invoice.id}`;
+
+    let emailStatus = 'sent';
+    let emailError = null;
+
+    if (process.env.RESEND_API_KEY) {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ from: `${companyName} <${fromEmail}>`, to: [notificationEmail], subject: emailSubject, text: emailBody })
+      });
+      if (!res.ok) {
+        emailError = await res.text();
+        emailStatus = 'failed';
+        console.error('[notifyPaymentReceived] Resend error:', emailError);
+      }
+    } else {
+      emailStatus = 'failed';
+      emailError = 'No email provider configured';
+    }
+
+    try {
+      await supabase.from('email_logs').insert({
+        customer_id: invoice.customer_id,
+        to_email: notificationEmail,
+        subject: emailSubject,
+        body: emailBody,
+        status: emailStatus,
+        error_message: emailError,
+        email_type: 'payment_received_notification'
+      });
+    } catch (logErr) {
+      console.error('[notifyPaymentReceived] Failed to log email:', logErr);
+    }
+  } catch (err) {
+    console.error('[notifyPaymentReceived] Error:', err);
+  }
+}
+
 module.exports = {
   notifyQuoteAccepted,
+  notifyPaymentReceived,
   getSupabase,
   success,
   error,
