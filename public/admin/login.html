@@ -154,7 +154,7 @@
       </div>
 
       <div id="user-list" style="display: none;">
-        <p style="text-align: center; color: var(--color-text-muted); margin-bottom: var(--space-md);">Who are you? (Only people without a username are listed.)</p>
+        <p style="text-align: center; color: var(--color-text-muted); margin-bottom: var(--space-md);">Who are you? Tap your name to choose or change your username.</p>
         <div class="user-select-grid" id="user-grid">
           <div style="text-align: center; padding: var(--space-xl);">
             <div class="loading-spinner" style="margin: 0 auto;"></div>
@@ -319,7 +319,6 @@
           .from('app_users')
           .select('id, name, role_id, username, app_roles(name)')
           .eq('is_active', true)
-          .is('username', null)
           .order('name');
         if (error) throw error;
         users = data || [];
@@ -333,7 +332,7 @@
     function renderUsers() {
       const grid = document.getElementById('user-grid');
       if (users.length === 0) {
-        grid.innerHTML = '<p style="text-align: center; color: var(--color-text-muted);">Everyone already has a username. Sign in with your username and PIN.</p>';
+        grid.innerHTML = '<p style="text-align: center; color: var(--color-text-muted);">No active team members found.</p>';
         return;
       }
       grid.innerHTML = users.map(user => `
@@ -341,7 +340,7 @@
           <div class="user-avatar">${escapeHtml(user.name.charAt(0).toUpperCase())}</div>
           <div class="user-info">
             <div class="user-name">${escapeHtml(user.name)}</div>
-            <div class="user-role">${escapeHtml(user.app_roles?.name || 'No Role')}</div>
+            <div class="user-role">${escapeHtml(user.app_roles?.name || 'No Role')}${user.username ? ' · username: ' + escapeHtml(user.username) : ' · no username yet'}</div>
           </div>
         </button>
       `).join('');
@@ -384,7 +383,7 @@
         }
         setupMember = data;
         show('username-section');
-        const suggestion = data.name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 30);
+        const suggestion = data.username || data.name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 30);
         document.getElementById('new-username').value = USERNAME_RE.test(suggestion) ? suggestion : '';
         document.getElementById('new-username').focus();
       } catch (err) {
