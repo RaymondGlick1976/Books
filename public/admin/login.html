@@ -140,7 +140,7 @@
         <button class="btn btn-primary" id="pin-login-btn" style="width: 100%; margin-top: var(--space-md);" onclick="pinLogin()">Sign In</button>
         <div class="login-error" id="pin-login-error"></div>
         <p style="text-align: center; font-size: 0.75rem; color: var(--color-text-muted); margin-top: var(--space-md);">Forgot your PIN? Ask your admin to reset it.</p>
-        <p style="text-align: center; font-size: 0.75rem; margin-top: var(--space-sm);"><a href="/admin/login.html?method=setup">No username yet? Set one up</a></p>
+        <p style="text-align: center; font-size: 0.75rem; margin-top: var(--space-sm);"><a href="/admin/login.html?method=setup" onclick="startSetup(); return false;">No username yet? Set one up</a></p>
       </div>
 
       <!-- One-time setup for someone without a username: the business login, then their name, PIN and a new username -->
@@ -150,7 +150,7 @@
         <input type="password" id="auth-password" class="form-input" placeholder="Password" autocomplete="current-password">
         <button class="btn btn-primary" id="auth-btn" style="width: 100%; margin-top: var(--space-md);" onclick="authLogin()">Continue</button>
         <div class="login-error" id="auth-error"></div>
-        <p style="text-align: center; font-size: 0.75rem; margin-top: var(--space-md);"><a href="/admin/login.html">Back to username and PIN</a></p>
+        <p style="text-align: center; font-size: 0.75rem; margin-top: var(--space-md);"><a href="/admin/login.html" onclick="showPinLogin(); return false;">Back to username and PIN</a></p>
       </div>
 
       <div id="user-list" style="display: none;">
@@ -272,6 +272,19 @@
     }
     document.getElementById('login-pin').addEventListener('keypress', (e) => { if (e.key === 'Enter') pinLogin(); });
     document.getElementById('login-username').addEventListener('keypress', (e) => { if (e.key === 'Enter') document.getElementById('login-pin').focus(); });
+
+    // --- One-time setup: opened in place, so it works even where the page reload drops ?method=setup
+    // (home-screen apps, pretty URLs) ---
+    async function startSetup() {
+      let session = null;
+      try {
+        const supabase = await app.waitForSupabase();
+        session = (await supabase.auth.getSession()).data.session;
+      } catch (e) { /* no session: ask for the business login */ }
+      if (session) { loadUsers(); return; }
+      show('auth-section');
+      document.getElementById('auth-email').focus();
+    }
 
     // --- One-time setup: business email + password ---
     async function authLogin() {
@@ -413,14 +426,11 @@
         const existingUser = getCurrentUser();
         if (session && existingUser && existingUser.username) { await goIn(); return; }
         localStorage.removeItem('app_user');
-        if (params.get('method') === 'setup') {
-          if (session) loadUsers();
-          else { show('auth-section'); document.getElementById('auth-email').focus(); }
-          return;
-        }
+        if (params.get('method') === 'setup') { startSetup(); return; }
         showPinLogin();
       } catch (err) {
         console.error('Init error:', err);
+        if (params.get('method') === 'setup') { show('auth-section'); return; }
         showPinLogin();
       }
     })();
