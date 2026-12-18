@@ -400,9 +400,15 @@
       if (!USERNAME_RE.test(username)) { errEl.textContent = 'Username must be 3–30 characters: letters, numbers, dot, dash or underscore.'; return; }
       try {
         const supabase = await app.waitForSupabase();
-        const { error } = await supabase.from('app_users')
+        const { data: saved, error } = await supabase.from('app_users')
           .update({ username, last_login: new Date().toISOString() })
-          .eq('id', setupMember.id);
+          .eq('id', setupMember.id)
+          .select('id, username');
+        // An update the database quietly refused (no row changed) must not look like a success
+        if (!error && (!saved || !saved.length)) {
+          errEl.textContent = 'Your username could not be saved (no permission to change team members). Ask your admin, or set it in Settings > Team.';
+          return;
+        }
         if (error) {
           errEl.textContent = /duplicate|unique/i.test(error.message || '') ? 'That username is taken. Try another.' : 'Could not save. Please try again.';
           return;

@@ -48,10 +48,11 @@ exports.handler = async (event) => {
 
   try {
     const admin = getSupabase();
+    // Match the username ignoring capitals and stray spaces, however it was saved (Settings, setup or SQL)
     const { data: rows, error: findErr } = await admin.from('app_users')
-      .select('*, app_roles(*)').eq('username', username).limit(1);
+      .select('*, app_roles(*)').not('username', 'is', null);
     if (findErr) throw findErr;
-    const row = rows && rows[0];
+    const row = (rows || []).find(r => String(r.username).trim().toLowerCase() === username);
     if (!row) return refuse('no team member has this username', `No one has the username "${username}" yet. If you haven't chosen one, tap "No username yet? Set one up" below.`);
     if (row.is_active === false) return refuse('team member is inactive', 'This team member is turned off in Settings > Team.');
 
