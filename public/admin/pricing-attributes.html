@@ -1007,7 +1007,7 @@
           <div class="form-group">
             <label class="form-label">Sq ft per piece (follows Wood type)</label>
             <input type="number" class="form-input" id="opt-sqft" value="${opt?.sqft_per_piece ?? ''}" step="0.01" min="0" placeholder="Leave blank for a normal fixed price">
-            <small class="text-muted">If set, the price on a quote = this many sq ft x the rate of the Wood type chosen on the same item. The price below is used only when no wood is chosen.</small>
+            <small class="text-muted">If set, the price on a quote = this many sq ft x the rate of the Wood type chosen on the same item. The Price field below is used only when no wood is chosen.</small>
           </div>
           <details class="form-group" id="opt-rules" ${(opt?.qty_source_attr || (opt?.rules && Object.keys(opt.rules).length)) ? 'open' : ''}>
             <summary style="cursor:pointer;font-weight:600;">Pricing rules (optional)</summary>
@@ -1067,11 +1067,13 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">Price</label>
+              <label class="form-label" id="opt-price-label">Price ($)</label>
               <div class="input-with-prefix">
-                <span class="input-prefix">$</span>
+                <span class="input-prefix" id="opt-price-prefix">$</span>
                 <input type="number" class="form-input" id="opt-price" value="${existingPrice}" step="0.01" min="0">
               </div>
+              <small class="text-muted" id="opt-price-help" style="display:none;">Enter 15 for 15%. It is taken from the line totals of the attributes ticked under Pricing rules &rarr; Percentage of other lines.</small>
+              <small id="opt-price-warn" style="display:none;color:var(--color-danger, #c0392b);">Tick at least one line under Pricing rules &rarr; Percentage of other lines, or this will price at $0.</small>
             </div>
             <div class="form-group">
               <label class="form-label">Pricing Type</label>
@@ -1111,6 +1113,26 @@
       }
       costInput.addEventListener('input', calcPriceFromCostMarkup);
       markupInput.addEventListener('input', calcPriceFromCostMarkup);
+
+      // Price field label follows the pricing type ($ vs %)
+      const typeSelect = $('#opt-pricing-type');
+      function updatePriceLabel() {
+        const code = typeSelect.value;
+        const pt = pricingTypes.find(p => p.code === code);
+        const isPct = code === 'percentage';
+        let label = 'Price ($)';
+        if (isPct) label = 'Percentage (%)';
+        else if (pt && /^per\s/i.test(pt.label || '')) label = `Price ${pt.label} ($)`;
+        else if (pt && (pt.label || '').toLowerCase() === 'each') label = 'Price each ($)';
+        $('#opt-price-label').textContent = label;
+        $('#opt-price-prefix').textContent = isPct ? '%' : '$';
+        $('#opt-price-help').style.display = isPct ? 'block' : 'none';
+        const anyPct = content.querySelectorAll('.rule-pct:checked').length > 0;
+        $('#opt-price-warn').style.display = (isPct && !anyPct) ? 'block' : 'none';
+      }
+      typeSelect.addEventListener('change', updatePriceLabel);
+      content.querySelectorAll('.rule-pct').forEach(cb => cb.addEventListener('change', updatePriceLabel));
+      updatePriceLabel();
 
       cancelBtn.addEventListener('click', () => closeModal(modal));
       saveBtn.addEventListener('click', () => saveOption(attributeId, optionId, modal));
