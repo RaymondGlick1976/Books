@@ -1004,13 +1004,52 @@
             <label class="form-label">Description</label>
             <textarea class="form-input" id="opt-description" rows="3" placeholder="Optional — what's included, notes for quotes, etc.">${escapeHtml(opt?.description || '')}</textarea>
           </div>
-          <div class="form-group">
-            <label class="form-label">Sq ft per piece (follows Wood type)</label>
-            <input type="number" class="form-input" id="opt-sqft" value="${opt?.sqft_per_piece ?? ''}" step="0.01" min="0" placeholder="Leave blank for a normal fixed price">
-            <small class="text-muted">If set, the price on a quote = this many sq ft x the rate of the Wood type chosen on the same item. The Price field below is used only when no wood is chosen.</small>
+          <div class="form-group" style="margin-bottom:var(--space-sm);">
+            <label class="form-label">Pricing Type</label>
+            <select class="form-select" id="opt-pricing-type">
+              ${pricingTypeOptions}
+            </select>
           </div>
-          <details class="form-group" id="opt-rules" ${(opt?.qty_source_attr || (opt?.rules && Object.keys(opt.rules).length)) ? 'open' : ''}>
-            <summary style="cursor:pointer;font-weight:600;">Pricing rules (optional)</summary>
+          <div id="opt-dollar-block">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label">Cost</label>
+                <div class="input-with-prefix">
+                  <span class="input-prefix">$</span>
+                  <input type="number" class="form-input" id="opt-cost" value="${existingCost}" step="0.01" min="0">
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label">Markup %</label>
+                <div class="input-with-prefix">
+                  <span class="input-prefix">%</span>
+                  <input type="number" class="form-input" id="opt-markup" value="${existingMarkup}" step="0.01" min="0">
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" id="opt-price-label">Price ($)</label>
+            <div class="input-with-prefix" style="max-width:220px;">
+              <span class="input-prefix" id="opt-price-prefix">$</span>
+              <input type="number" class="form-input" id="opt-price" value="${existingPrice}" step="0.01" min="0">
+            </div>
+            <small class="text-muted" id="opt-price-help-dollar">Fills in from Cost + Markup, or type it in.</small>
+            <small class="text-muted" id="opt-price-help" style="display:none;">Enter 15 for 15%.</small>
+          </div>
+          <div class="form-group" id="opt-pct-block">
+            <label class="form-label">Percentage of these lines</label>
+            <div>${ruleChecks('rule-pct', opt?.rules?.percent_of)}</div>
+            <small class="text-muted">The % is taken on the line totals of the ticked attributes on the same item.</small>
+            <small id="opt-price-warn" style="display:none;color:var(--color-danger, #c0392b);">Tick at least one line, or this will price at $0.</small>
+          </div>
+          <div class="form-group" id="opt-sqft-block">
+            <label class="form-label">Sq ft per piece (follows Wood type)</label>
+            <input type="number" class="form-input" id="opt-sqft" value="${opt?.sqft_per_piece ?? ''}" step="0.01" min="0" placeholder="Leave blank for a normal fixed price" style="max-width:220px;">
+            <small class="text-muted">If set, the price on a quote = this many sq ft x the rate of the Wood type chosen on the same item. The Price above is used only when no wood is chosen.</small>
+          </div>
+          <details class="form-group" id="opt-rules" ${(opt?.qty_source_attr || ['min_charge','tiers','only_with','waive_over','qty_op'].some(k => opt?.rules?.[k] != null)) ? 'open' : ''}>
+            <summary style="cursor:pointer;font-weight:600;">More pricing rules (optional)</summary>
             <div style="margin-top:var(--space-sm);display:grid;gap:var(--space-md);">
               <div>
                 <label class="form-label">Quantity follows other lines</label>
@@ -1022,14 +1061,21 @@
                 <small class="text-muted">Quantity = total quantity of that attribute's lines, then divided by (rounded up), multiplied by, or added to by the number. E.g. face frame sq ft = doors and drawer fronts x 3.</small>
               </div>
               <div>
-                <label class="form-label">Percentage of other lines</label>
-                <div>${ruleChecks('rule-pct', opt?.rules?.percent_of)}</div>
-                <small class="text-muted">Use with price type Percentage. The % is taken on the line totals of the ticked attributes instead of the base price.</small>
+                <label class="form-label">Only include when these are on the item</label>
+                <div>${ruleChecks('rule-only', opt?.rules?.only_with)}</div>
+                <small class="text-muted">If none of the ticked attributes are on the item, this line charges $0.</small>
               </div>
-              <div>
-                <label class="form-label">Minimum charge</label>
-                <input type="number" class="form-input" id="opt-min" value="${opt?.rules?.min_charge ?? ''}" step="0.01" min="0" placeholder="e.g. 250" style="max-width:160px;">
-                <small class="text-muted">If this line's total is above $0 but below this, it is charged this amount.</small>
+              <div class="form-row">
+                <div>
+                  <label class="form-label">Minimum charge</label>
+                  <div class="input-with-prefix"><span class="input-prefix">$</span><input type="number" class="form-input" id="opt-min" value="${opt?.rules?.min_charge ?? ''}" step="0.01" min="0" placeholder="e.g. 250"></div>
+                  <small class="text-muted">If this line is above $0 but below this, it is charged this amount.</small>
+                </div>
+                <div>
+                  <label class="form-label">Waive when other lines exceed</label>
+                  <div class="input-with-prefix"><span class="input-prefix">$</span><input type="number" class="form-input" id="opt-waive" value="${opt?.rules?.waive_over ?? ''}" step="0.01" min="0" placeholder="e.g. 5000"></div>
+                  <small class="text-muted">If the other lines on the item add up to more than this, this line is $0.</small>
+                </div>
               </div>
               <div>
                 <label class="form-label">Price tiers by quantity</label>
@@ -1037,51 +1083,8 @@
                 <button type="button" class="btn btn-secondary btn-sm" onclick="addTierRow()">+ Add tier</button>
                 <small class="text-muted" style="display:block;margin-top:4px;">Each row: up to this quantity, charge this price each. Choose $ for a dollar amount or % for a percentage of this variable's price (e.g. up to 9 = 90%). The first row the quantity fits is used.</small>
               </div>
-              <div>
-                <label class="form-label">Only include when these are on the item</label>
-                <div>${ruleChecks('rule-only', opt?.rules?.only_with)}</div>
-                <small class="text-muted">If none of the ticked attributes are on the item, this line charges $0.</small>
-              </div>
-              <div>
-                <label class="form-label">Waive when other lines exceed</label>
-                <input type="number" class="form-input" id="opt-waive" value="${opt?.rules?.waive_over ?? ''}" step="0.01" min="0" placeholder="e.g. 5000" style="max-width:160px;">
-                <small class="text-muted">If the other lines on the item add up to more than this amount, this line is $0.</small>
-              </div>
             </div>
           </details>
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label">Cost</label>
-              <div class="input-with-prefix">
-                <span class="input-prefix">$</span>
-                <input type="number" class="form-input" id="opt-cost" value="${existingCost}" step="0.01" min="0">
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Markup %</label>
-              <div class="input-with-prefix">
-                <span class="input-prefix">%</span>
-                <input type="number" class="form-input" id="opt-markup" value="${existingMarkup}" step="0.01" min="0">
-              </div>
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label" id="opt-price-label">Price ($)</label>
-              <div class="input-with-prefix">
-                <span class="input-prefix" id="opt-price-prefix">$</span>
-                <input type="number" class="form-input" id="opt-price" value="${existingPrice}" step="0.01" min="0">
-              </div>
-              <small class="text-muted" id="opt-price-help" style="display:none;">Enter 15 for 15%. It is taken from the line totals of the attributes ticked under Pricing rules &rarr; Percentage of other lines.</small>
-              <small id="opt-price-warn" style="display:none;color:var(--color-danger, #c0392b);">Tick at least one line under Pricing rules &rarr; Percentage of other lines, or this will price at $0.</small>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Pricing Type</label>
-              <select class="form-select" id="opt-pricing-type">
-                ${pricingTypeOptions}
-              </select>
-            </div>
-          </div>
           <div class="form-group">
             <label class="form-check">
               <input type="checkbox" id="opt-default" ${opt?.is_default ? 'checked' : ''}>
@@ -1114,8 +1117,10 @@
       costInput.addEventListener('input', calcPriceFromCostMarkup);
       markupInput.addEventListener('input', calcPriceFromCostMarkup);
 
-      // Price field label follows the pricing type ($ vs %)
+      // Fields under Pricing Type follow the type: $ types show Cost/Markup/Price/Sq ft; Percentage shows % + which lines
       const typeSelect = $('#opt-pricing-type');
+      const hadPctLines = content.querySelectorAll('.rule-pct:checked').length > 0;
+      const hadSqft = $('#opt-sqft').value !== '';
       function updatePriceLabel() {
         const code = typeSelect.value;
         const pt = pricingTypes.find(p => p.code === code);
@@ -1127,6 +1132,11 @@
         $('#opt-price-label').textContent = label;
         $('#opt-price-prefix').textContent = isPct ? '%' : '$';
         $('#opt-price-help').style.display = isPct ? 'block' : 'none';
+        $('#opt-price-help-dollar').style.display = isPct ? 'none' : 'block';
+        $('#opt-dollar-block').style.display = isPct ? 'none' : '';
+        // keep a block visible if it already holds a saved setting, so nothing is hidden
+        $('#opt-pct-block').style.display = (isPct || hadPctLines) ? '' : 'none';
+        $('#opt-sqft-block').style.display = (!isPct || hadSqft) ? '' : 'none';
         const anyPct = content.querySelectorAll('.rule-pct:checked').length > 0;
         $('#opt-price-warn').style.display = (isPct && !anyPct) ? 'block' : 'none';
       }
