@@ -518,6 +518,19 @@
       } catch (err) {
         console.error('Team chat to-do failed:', err);
       }
+      // And an email to each person tagged (at their "Email for sending" address)
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session && session.access_token) {
+          await fetch('/api/chat-mention-email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
+            body: JSON.stringify({ message_id: message.id })
+          });
+        }
+      } catch (err) {
+        console.error('Team chat mention email failed:', err);
+      }
     }
 
     function setReply(id) {
