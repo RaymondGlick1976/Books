@@ -2745,8 +2745,8 @@
     function autoQtyFor(inst, instances) {
       const o = inst.attr?.options?.find(x => x.id === inst.optionId);
       if (!o || !o.qty_source_attr) return null;
-      const src = String(o.qty_source_attr).trim().toLowerCase();
-      const total = (instances || []).filter(i => i !== inst && String(i.attr?.name || '').trim().toLowerCase() === src)
+      const srcs = ((Array.isArray(o.rules?.qty_sources) && o.rules.qty_sources.length) ? o.rules.qty_sources : [o.qty_source_attr]).map(n => String(n).trim().toLowerCase());
+      const total = (instances || []).filter(i => i !== inst && srcs.includes(String(i.attr?.name || '').trim().toLowerCase()))
         .reduce((s, i) => s + (parseFloat(i.quantity) || 0), 0);
       const n = parseFloat(o.qty_divisor) > 0 ? parseFloat(o.qty_divisor) : 1;
       const op = o.rules?.qty_op;
