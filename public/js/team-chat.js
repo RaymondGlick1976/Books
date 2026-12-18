@@ -389,6 +389,7 @@
       const mime = voiceMimeType();
       try {
         recorder = mime ? new MediaRecorder(recStream, { mimeType: mime }) : new MediaRecorder(recStream);
+        window.__teamChatRecording = true;   // keeps the page's live refresh from reloading mid-recording
       } catch (err) {
         stopRecStream();
         showToast('This browser cannot record voice notes', 'error');
@@ -404,6 +405,7 @@
         const type = (active.mimeType || mime || 'audio/webm').split(';')[0];
         const chunks = recChunks;
         recorder = null;
+        window.__teamChatRecording = false;
         recChunks = [];
         stopRecStream();
         if (destroyed) return;
@@ -430,7 +432,7 @@
     function stopRecording(discard) {
       if (!recorder) return;
       recDiscard = !!discard;
-      try { recorder.stop(); } catch (e) { recorder = null; stopRecStream(); setRecUi(false); }
+      try { recorder.stop(); } catch (e) { recorder = null; window.__teamChatRecording = false; stopRecStream(); setRecUi(false); }
     }
 
     // ---------- @mention menu ----------
