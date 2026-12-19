@@ -63,6 +63,7 @@
     .calc-factor select { max-width: 220px; padding: 4px 6px; font-size: 0.8rem; }
     .calc-factor input { width: 80px; padding: 4px 6px; font-size: 0.8rem; }
     .calc-times { font-weight: 700; color: var(--color-text-muted); }
+    .calc-op { width: auto; padding: 2px 4px; font-weight: 700; font-size: 0.9rem; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: white; }
     .calc-x { border: none; background: none; color: var(--color-danger); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 4px; }
     .preview-estimate { margin-top: var(--space-lg); background: white; border: 2px dashed var(--color-primary); border-radius: var(--radius-lg); padding: var(--space-md) var(--space-lg); }
     .preview-estimate-total { font-size: 1.5rem; font-weight: 700; color: var(--color-primary); }
@@ -1105,7 +1106,7 @@
       const r = FormCalculator.evaluate({ lines: calcLines }, questions, previewAnswers());
       const lines = r.lines.map((l, i) => `
         <div class="estimate-line">
-          <span>${l.op === '-' ? '− ' : ''}${escapeHtml(l.label || 'Line ' + (i + 1))}: ${l.parts.map(p => escapeHtml(String(p.value))).join(' × ') || '—'}</span>
+          <span>${l.op === '-' ? '− ' : ''}${escapeHtml(l.label || 'Line ' + (i + 1))}: ${escapeHtml(FormCalculator.formulaText(l.parts, p => String(p.value))) || '—'}</span>
           <span>${formatCurrency(l.amount)}</span>
         </div>`).join('');
       const sl = FormCalculator.singleLineText({ single_line: { ...singleLine, enabled: $('#calc-single-line').checked } }, questions, previewAnswers());
@@ -1158,13 +1159,21 @@
           </div>
           <div class="calc-factors">
             ${(line.factors || []).map((f, fi) => `
-              ${fi > 0 ? '<span class="calc-times">×</span>' : ''}
+              ${fi > 0 ? `<select class="calc-op" title="Multiply, divide, add or subtract" onchange="setFactorOp(${li}, ${fi}, this.value)">
+                <option value="*"${(f.op || '*') === '*' ? ' selected' : ''}>×</option>
+                <option value="/"${f.op === '/' ? ' selected' : ''}>÷</option>
+                <option value="+"${f.op === '+' ? ' selected' : ''}>+</option>
+                <option value="-"${f.op === '-' ? ' selected' : ''}>−</option>
+              </select>` : ''}
               <div class="calc-factor">
                 <select onchange="setFactorSource(${li}, ${fi}, this.value)">${fieldOptions(f.source)}</select>
                 ${f.source === 'number' ? `<input type="number" step="any" value="${f.value ?? ''}" placeholder="1" oninput="setFactorValue(${li}, ${fi}, this.value)">` : ''}
                 <button class="calc-x" title="Remove" onclick="removeFactor(${li}, ${fi})">×</button>
               </div>`).join('')}
-            <button class="btn btn-secondary btn-sm" onclick="addFactor(${li})">${(line.factors || []).length ? '× Multiply by…' : '+ Add field'}</button>
+            ${(line.factors || []).length
+              ? `<button class="btn btn-secondary btn-sm" onclick="addFactor(${li}, '*')">× Multiply by…</button>
+                 <button class="btn btn-secondary btn-sm" onclick="addFactor(${li}, '+')">+ Add…</button>`
+              : `<button class="btn btn-secondary btn-sm" onclick="addFactor(${li})">+ Add field</button>`}
           </div>
         </div>`).join('');
       updateEstimate();
@@ -1249,13 +1258,21 @@
     function removeCalcLine(li) { calcLines.splice(li, 1); renderCalcLines(); }
     function setLineOp(li, op) { calcLines[li].op = op; updateEstimate(); }
     function setLineLabel(li, v) { calcLines[li].label = v; updateEstimate(); }
-    function addFactor(li) {
-      (calcLines[li].factors = calcLines[li].factors || []).push({ source: 'number', value: 1 });
+    function addFactor(li, op) {
+      const f = { source: 'number', value: op === '+' ? 0 : 1 };
+      if (op && op !== '*') f.op = op;
+      (calcLines[li].factors = calcLines[li].factors || []).push(f);
       renderCalcLines();
     }
     function removeFactor(li, fi) { calcLines[li].factors.splice(fi, 1); renderCalcLines(); }
+    function setFactorOp(li, fi, op) {
+      calcLines[li].factors[fi].op = op === '*' ? undefined : op;
+      updateEstimate();
+    }
     function setFactorSource(li, fi, source) {
-      calcLines[li].factors[fi] = source === 'number' ? { source, value: 1 } : { source };
+      const op = calcLines[li].factors[fi].op;
+      calcLines[li].factors[fi] = source === 'number' ? { source, value: op === '+' || op === '-' ? 0 : 1 } : { source };
+      if (op) calcLines[li].factors[fi].op = op;
       renderCalcLines();
     }
     function setFactorValue(li, fi, v) {
