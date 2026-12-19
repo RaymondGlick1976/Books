@@ -66,7 +66,12 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
         base_price: amount
       };
     });
-    const single = FormCalculator.singleLineText(calc, questions || [], answers || {});
+    let single = FormCalculator.singleLineText(calc, questions || [], answers || {});
+    // An estimate is always one line at the total, so the price range covers the whole job.
+    // Without wording set up, the line uses the quote title.
+    if ((!single || !single.title) && calc.estimate && calc.estimate.enabled && lineRows.length > 1) {
+      single = { title: calc.quote_title || form.header_title || form.name || 'Estimate', details: (single && single.details) || '' };
+    }
     if (single && single.title) {
       const amount = Math.round(lineRows.reduce((s, r) => s + r.line_total, 0) * 100) / 100;
       lineRows = [{
