@@ -38,7 +38,7 @@ exports.handler = async (event) => {
     
     // Handle accept quote with check/cash payment
     if (accept_quote && quote.quote_type === 'ballpark') {
-      return error('This is an estimate. Please book your in-home visit, and we will send the final quote after we see your kitchen.', 400);
+      return error('This is an estimate. Please request your in-home consultation, and we will send the final quote after we see your kitchen.', 400);
     }
     if (accept_quote && payment_method === 'check') {
       // Only allow accepting quotes that are sent or viewed (or draft for testing)

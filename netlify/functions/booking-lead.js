@@ -42,28 +42,6 @@ exports.handler = async (event) => {
   }
 
   try {
-    // ?quote=<quote access token>: the customer clicked "Book my in-home visit" on an estimate.
-    // The quote link already grants them their own quote, so it may also pre-fill their contact info.
-    const quoteToken = event.queryStringParameters?.quote;
-    if (quoteToken) {
-      const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
-      const { data: quote } = await supabase
-        .from('quotes')
-        .select('id, customers(name, email, phone)')
-        .eq('access_token', quoteToken)
-        .maybeSingle();
-      const c = quote && quote.customers;
-      return {
-        statusCode: 200,
-        headers,
-        body: JSON.stringify({
-          customer: c ? { name: c.name, email: c.email, phone: c.phone } : null,
-          form: null,
-          from_quote: !!quote
-        })
-      };
-    }
-
     const token = event.queryStringParameters?.token;
     if (!token) {
       return { statusCode: 400, headers, body: JSON.stringify({ error: 'Missing token' }) };

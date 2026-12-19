@@ -8,7 +8,7 @@
 // With calculator.single_line on, the quote gets one line instead: wording picked by the
 // customer's answers (e.g. "Refinish oak cabinets" + a short description), price = the total.
 // With calculator.estimate on, the quote is an estimate (quote_type 'ballpark'): a price range of
-// ± estimate.range, and the customer page offers "Book my in-home visit" instead of Accept & Pay.
+// ± estimate.range, and the customer page offers "Request My In-Home Consultation" instead of Accept & Pay.
 const FormCalculator = require('../../public/js/form-calculator.js');
 
 const money = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n || 0);
@@ -88,7 +88,7 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
       }];
     }
     // Estimate mode: show a price range (± the set amount, on the first line) and let the customer
-    // book an in-home visit instead of accepting/paying. Saved as quote_type 'ballpark'.
+    // request an in-home consultation instead of accepting/paying. Saved as quote_type 'ballpark'.
     const est = calc.estimate && calc.estimate.enabled ? calc.estimate : null;
     if (est) {
       const spread = Math.max(0, Number(est.range) || 0);

@@ -42,7 +42,7 @@ exports.handler = async (event) => {
     
     // Estimates are finalized after the in-home visit; they can't be accepted or paid
     if (quote.quote_type === 'ballpark') {
-      return error('This is an estimate. Please book your in-home visit, and we will send the final quote after we see your kitchen.');
+      return error('This is an estimate. Please request your in-home consultation, and we will send the final quote after we see your kitchen.');
     }
 
     // Check quote is valid for acceptance

@@ -19,7 +19,7 @@
 //   wording, {Q2} is the answer to question 2 (in form order) and {Q2:short} is the last word
 //   of that answer in lower case (e.g. "Stained or Natural Oak" -> "oak").
 //   estimate.enabled = the quote is sent as an estimate: price shown as total ± range, and the
-//   customer books an in-home visit instead of accepting and paying.
+//   customer requests an in-home consultation instead of accepting and paying.
 
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
