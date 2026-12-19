@@ -111,7 +111,7 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
     if (deposit < 100) schedule.push({ name: 'Balance', due_description: 'Due upon completion', amount_type: 'percentage', amount_value: 100 - deposit });
 
     const math = result.lines.map((l, i) =>
-      `${l.op === '-' ? '−' : '+'} ${l.label || 'Line ' + (i + 1)}: ${l.parts.map(p => `${p.name} (${p.value})`).join(' × ') || '—'} = ${money(l.amount)}`
+      `${l.op === '-' ? '−' : '+'} ${l.label || 'Line ' + (i + 1)}: ${FormCalculator.formulaText(l.parts, p => `${p.name} (${p.value})`) || '—'} = ${money(l.amount)}`
     ).join('\n');
 
     const { data: quoteNumber } = await supabase.rpc('generate_quote_number');

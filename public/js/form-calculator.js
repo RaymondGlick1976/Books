@@ -13,7 +13,9 @@
 //                    variants: { '<answer>': { title, details } }, fallback: { title, details } },
 //     estimate: { enabled, range } }
 //   item_id = Library item (items_catalog) the line becomes on the auto-created quote
-//   Total = sum of lines; each line = its factors multiplied together.
+//   Total = sum of lines. Each line combines its fields with the operator set on each field after
+//   the first (factor.op: '*' multiply (default), '+' add, '-' subtract, '/' divide), with normal
+//   math order: × and ÷ before + and −. E.g. doors × 200 + paint price.
 //   single_line.enabled = the quote gets ONE line at the total instead of one line per formula
 //   line. Its wording is picked by the customer's answer to single_line.question. In the
 //   wording, {Q2} is the answer to question 2 (in form order) and {Q2:short} is the last word
@@ -48,7 +50,28 @@
     return parseNumber(answer);
   }
 
-  // Returns { total, lines: [{ label, op, parts: [{ name, value, missing }], amount }] }
+  function opOf(f) { const o = f && f.op; return o === '+' || o === '-' || o === '/' ? o : '*'; }
+
+  // Combine values with their operators: × and ÷ first, then + and −. Dividing by 0 gives 0.
+  function combine(parts) {
+    if (!parts.length) return 0;
+    let total = 0, term = parts[0].value, sign = 1;
+    for (let i = 1; i < parts.length; i++) {
+      const p = parts[i];
+      if (p.op === '*') term *= p.value;
+      else if (p.op === '/') term = p.value ? term / p.value : 0;
+      else { total += sign * term; sign = p.op === '-' ? -1 : 1; term = p.value; }
+    }
+    return total + sign * term;
+  }
+
+  const OP_SYMBOL = { '*': '×', '/': '÷', '+': '+', '-': '−' };
+  // "doors (35) × 200 + Paint (1500)" style text for a line's parts
+  function formulaText(parts, fmt) {
+    return parts.map((p, i) => (i ? ' ' + OP_SYMBOL[p.op || '*'] + ' ' : '') + fmt(p)).join('');
+  }
+
+  // Returns { total, lines: [{ label, op, parts: [{ name, value, missing, op }], amount }] }
   function evaluate(calculator, questions, answers) {
     const qMap = {};
     (questions || []).forEach(q => { qMap[q.id] = q; });
@@ -62,7 +85,8 @@
         if (!q) return { name: '(deleted question)', value: 0, missing: true };
         return { name: q.prompt, value: questionValue(q, answers[q.id]), missing: false };
       });
-      const amount = parts.length ? parts.reduce((p, x) => p * x.value, 1) : 0;
+      parts.forEach((p, i) => { p.op = i === 0 ? null : opOf(factors[i]); });
+      const amount = combine(parts);
       const sign = line.op === '-' ? -1 : 1;
       out.total += sign * amount;
       out.lines.push({ label: line.label || '', item_id: line.item_id || null, op: line.op === '-' ? '-' : '+', parts, amount });
@@ -118,5 +142,5 @@
     'Thanks,\n{{company_name}}'
   ].join('\n\n');
 
-  return { parseNumber, questionValue, evaluate, hasFormula, fillTemplate, singleLineText, ESTIMATE_EMAIL_SUBJECT, ESTIMATE_EMAIL_BODY };
+  return { parseNumber, questionValue, evaluate, hasFormula, formulaText, fillTemplate, singleLineText, ESTIMATE_EMAIL_SUBJECT, ESTIMATE_EMAIL_BODY };
 });
