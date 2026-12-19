@@ -8,9 +8,15 @@
 //
 // booking_forms.calculator (JSONB)
 //   { lines: [ { label, op: '+'|'-', item_id?, factors: [ { source: '<question id>'|'number', value? } ] } ],
-//     create_quote, email_quote, quote_title }
+//     create_quote, email_quote, quote_title,
+//     single_line: { enabled, question: '<question id>',
+//                    variants: { '<answer>': { title, details } }, fallback: { title, details } } }
 //   item_id = Library item (items_catalog) the line becomes on the auto-created quote
 //   Total = sum of lines; each line = its factors multiplied together.
+//   single_line.enabled = the quote gets ONE line at the total instead of one line per formula
+//   line. Its wording is picked by the customer's answer to single_line.question. In the
+//   wording, {Q2} is the answer to question 2 (in form order) and {Q2:short} is the last word
+//   of that answer in lower case (e.g. "Stained or Natural Oak" -> "oak").
 
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -66,5 +72,36 @@
     return !!(calculator && Array.isArray(calculator.lines) && calculator.lines.some(l => (l.factors || []).length));
   }
 
-  return { parseNumber, questionValue, evaluate, hasFormula };
+  function answerText(q, answer) {
+    if (!q || answer === null || answer === undefined) return '';
+    if (q.field_type === 'checkbox') return (answer === true || answer === 'true' || answer === 'on') ? 'Yes' : 'No';
+    return String(answer).trim();
+  }
+
+  // Fill {Q1} / {Q1:short} with the customer's answers. questions must be in form order.
+  function fillTemplate(text, questions, answers) {
+    answers = answers || {};
+    return String(text || '').replace(/\{\s*Q(\d+)\s*(?::\s*short\s*)?\}/gi, (m, n) => {
+      const q = (questions || [])[parseInt(n, 10) - 1];
+      const a = answerText(q, q ? answers[q.id] : '');
+      if (!/:\s*short/i.test(m)) return a;
+      const words = a.split(/\s+/).filter(Boolean);
+      return words.length ? words[words.length - 1].toLowerCase() : '';
+    }).replace(/[ \t]{2,}/g, ' ').trim();
+  }
+
+  // The single quote line's wording for these answers, or null when single_line is off.
+  function singleLineText(calculator, questions, answers) {
+    const sl = calculator && calculator.single_line;
+    if (!sl || !sl.enabled) return null;
+    answers = answers || {};
+    const picked = sl.question ? answers[sl.question] : undefined;
+    const v = (picked !== undefined && sl.variants && sl.variants[picked]) || {};
+    const fb = sl.fallback || {};
+    const title = fillTemplate(v.title || fb.title || '', questions, answers);
+    const details = fillTemplate(v.details || fb.details || '', questions, answers);
+    return { title: title.charAt(0).toUpperCase() + title.slice(1), details };
+  }
+
+  return { parseNumber, questionValue, evaluate, hasFormula, fillTemplate, singleLineText };
 });

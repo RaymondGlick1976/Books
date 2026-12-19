@@ -5,6 +5,8 @@
 // Each calculator line becomes one quote line: the linked Library item's name,
 // description and photo (or the line label), qty 1, price = the line's amount.
 // Lines that come to $0 are left off. The math is kept in the quote's internal notes.
+// With calculator.single_line on, the quote gets one line instead: wording picked by the
+// customer's answers (e.g. "Refinish oak cabinets" + a short description), price = the total.
 const FormCalculator = require('../../public/js/form-calculator.js');
 
 const money = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n || 0);
@@ -16,8 +18,9 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
 
     const { data: questions } = await supabase
       .from('booking_form_questions')
-      .select('id, prompt, field_type, choice_values')
-      .eq('form_id', form.id);
+      .select('id, prompt, field_type, choice_values, sort_order')
+      .eq('form_id', form.id)
+      .order('sort_order');
     const result = FormCalculator.evaluate(calc, questions || [], answers || {});
     const lines = result.lines.filter(l => Math.round(l.amount * 100) !== 0);
     if (!lines.length) return null;
@@ -40,7 +43,7 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
     const validDays = parseInt(qset.default_valid_days) || 30;
     const deposit = Number.isFinite(Number(qset.default_deposit)) ? Number(qset.default_deposit) : 50;
 
-    const lineRows = lines.map((l, i) => {
+    let lineRows = lines.map((l, i) => {
       const item = l.item_id ? items[l.item_id] : null;
       const amount = Math.round((l.op === '-' ? -l.amount : l.amount) * 100) / 100;
       return {
@@ -61,6 +64,27 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
         base_price: amount
       };
     });
+    const single = FormCalculator.singleLineText(calc, questions || [], answers || {});
+    if (single && single.title) {
+      const amount = Math.round(lineRows.reduce((s, r) => s + r.line_total, 0) * 100) / 100;
+      lineRows = [{
+        catalog_item_id: null,
+        description: single.title,
+        details: single.details || null,
+        quantity: 1,
+        unit_price: amount,
+        line_total: amount,
+        line_total_low: amount,
+        line_total_high: amount,
+        is_range_pricing: false,
+        photo_url: null,
+        is_optional: false,
+        is_taxable: lineRows.some(r => r.is_taxable),
+        sort_order: 0,
+        attribute_selections: [],
+        base_price: amount
+      }];
+    }
     const subtotal = Math.round(lineRows.reduce((s, r) => s + r.line_total, 0) * 100) / 100;
     const taxable = lineRows.filter(r => r.is_taxable).reduce((s, r) => s + r.line_total, 0);
     const taxAmount = Math.round(Math.max(0, taxable) * taxRate * 100) / 100;
