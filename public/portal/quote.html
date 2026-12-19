@@ -1443,6 +1443,15 @@
           </div>
         </div>
         
+        <!-- Estimate: book the in-home visit instead of accepting (quote_type 'ballpark') -->
+        <div class="accept-section no-print" id="visit-section" style="display: none;">
+          <h3 style="margin: 0 0 var(--space-sm);">Next step: a free in-home visit</h3>
+          <p class="text-muted mb-lg" style="max-width: 520px; margin-left: auto; margin-right: auto;">
+            This is an estimate based on your answers. We'll look at your cabinets in person, go over colors and details, and then send your final quote. There's nothing to pay today.
+          </p>
+          <a class="btn btn-accent accept-btn" id="visit-btn" href="/schedule">Book My In-Home Visit</a>
+        </div>
+
         <!-- Notes Section -->
         <div id="notes-section" class="quote-section" style="display: none;">
           <div class="quote-section-header">Notes</div>
@@ -1681,6 +1690,17 @@
         statusBanner.innerHTML = '<div class="quote-expired">This quote was declined.</div>';
         $('#accept-section').style.display = 'none';
         $('#accept-review-notice').style.display = 'none';
+      }
+
+      // Estimates (ballpark) are finalized after the in-home visit: no Accept & Pay
+      if (quote.quote_type === 'ballpark') {
+        $('#accept-section').style.display = 'none';
+        $('#accept-review-notice').style.display = 'none';
+        if (!['expired', 'accepted', 'converted', 'declined'].includes(quote.status)) {
+          const t = accessToken || quote.access_token;
+          $('#visit-btn').href = t ? `/schedule?quote=${encodeURIComponent(t)}` : '/schedule';
+          $('#visit-section').style.display = 'block';
+        }
       }
       
       // Header

@@ -10,13 +10,16 @@
 //   { lines: [ { label, op: '+'|'-', item_id?, factors: [ { source: '<question id>'|'number', value? } ] } ],
 //     create_quote, email_quote, quote_title,
 //     single_line: { enabled, question: '<question id>',
-//                    variants: { '<answer>': { title, details } }, fallback: { title, details } } }
+//                    variants: { '<answer>': { title, details } }, fallback: { title, details } },
+//     estimate: { enabled, range } }
 //   item_id = Library item (items_catalog) the line becomes on the auto-created quote
 //   Total = sum of lines; each line = its factors multiplied together.
 //   single_line.enabled = the quote gets ONE line at the total instead of one line per formula
 //   line. Its wording is picked by the customer's answer to single_line.question. In the
 //   wording, {Q2} is the answer to question 2 (in form order) and {Q2:short} is the last word
 //   of that answer in lower case (e.g. "Stained or Natural Oak" -> "oak").
+//   estimate.enabled = the quote is sent as an estimate: price shown as total ± range, and the
+//   customer books an in-home visit instead of accepting and paying.
 
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();

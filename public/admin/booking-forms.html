@@ -305,6 +305,14 @@
                     </div>
                     <p class="calc-note">Each line becomes one quote line at its calculated amount, using the Library item you pick on the line (name, description, photo); lines that come to $0 are left off. Tax rate, deposit, valid days and terms come from Settings → Quotes.</p>
                     <div class="toggle-row" style="margin-top: var(--space-sm);">
+                      <span class="toggle-label"><strong>Send as an estimate</strong>: show a price range and a "Book My In-Home Visit" button instead of Accept &amp; Pay. After the visit, edit and save the quote and it becomes a regular quote they can accept.</span>
+                      <label class="toggle-switch"><input type="checkbox" id="calc-estimate" onchange="$('#calc-estimate-box').style.display = this.checked ? 'block' : 'none'"><span class="toggle-slider"></span></label>
+                    </div>
+                    <div class="form-group" id="calc-estimate-box" style="display:none;">
+                      <label class="form-label">Price range, plus or minus ($)</label>
+                      <input type="number" id="calc-estimate-range" class="form-input" min="0" step="50" placeholder="500" style="max-width: 160px;">
+                    </div>
+                    <div class="toggle-row" style="margin-top: var(--space-sm);">
                       <span class="toggle-label"><strong>One line item</strong> on the quote at the total price, worded from the customer's answers (instead of one line per formula line)</span>
                       <label class="toggle-switch"><input type="checkbox" id="calc-single-line" onchange="renderSingleLine()"><span class="toggle-slider"></span></label>
                     </div>
@@ -595,6 +603,9 @@
       singleLine.variants = singleLine.variants || {};
       singleLine.fallback = singleLine.fallback || {};
       $('#calc-single-line').checked = singleLine.enabled === true;
+      $('#calc-estimate').checked = currentForm.calculator?.estimate?.enabled === true;
+      $('#calc-estimate-range').value = currentForm.calculator?.estimate?.range ?? 500;
+      $('#calc-estimate-box').style.display = $('#calc-estimate').checked ? 'block' : 'none';
 
       updateEmbedCodes();
       renderQuestions();
@@ -640,7 +651,8 @@
           create_quote: $('#calc-create-quote').checked,
           email_quote: $('#calc-create-quote').checked && $('#calc-email-quote').checked,
           quote_title: $('#calc-quote-title').value.trim() || null,
-          single_line: { ...singleLine, enabled: $('#calc-single-line').checked }
+          single_line: { ...singleLine, enabled: $('#calc-single-line').checked },
+          estimate: { enabled: $('#calc-estimate').checked, range: Math.max(0, parseFloat($('#calc-estimate-range').value) || 0) }
         },
         updated_at: new Date().toISOString()
       };

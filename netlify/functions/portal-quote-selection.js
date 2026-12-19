@@ -30,7 +30,7 @@ exports.handler = async (event) => {
     // Verify quote belongs to customer
     const { data: quote, error: quoteError } = await supabase
       .from('quotes')
-      .select('id, customer_id, tax_rate, status, title, total, subtotal, tax_amount, selected_package_id, payment_schedule, discount_type, discount_value')
+      .select('id, customer_id, tax_rate, status, quote_type, title, total, subtotal, tax_amount, selected_package_id, payment_schedule, discount_type, discount_value')
       .eq('id', quote_id)
       .single();
     
@@ -39,6 +39,9 @@ exports.handler = async (event) => {
     }
     
     // Handle accept quote with check/cash payment
+    if (accept_quote && quote.quote_type === 'ballpark') {
+      return error('This is an estimate. Please book your in-home visit, and we will send the final quote after we see your kitchen.', 400);
+    }
     if (accept_quote && payment_method === 'check') {
       // Only allow accepting quotes that are sent or viewed
       if (!['sent', 'viewed', 'draft'].includes(quote.status)) {

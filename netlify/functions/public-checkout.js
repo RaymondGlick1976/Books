@@ -34,6 +34,11 @@ exports.handler = async (event) => {
       return error('Invalid access token', 401);
     }
     
+    // Estimates are finalized after the in-home visit; they can't be accepted or paid
+    if (quote.quote_type === 'ballpark') {
+      return error('This is an estimate. Please book your in-home visit, and we will send the final quote after we see your kitchen.', 400);
+    }
+
     // Check if already accepted
     if (quote.status === 'accepted') {
       return error('Quote has already been accepted', 400);

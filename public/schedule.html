@@ -445,9 +445,10 @@
         // Check for booking form token (lead arriving from form submission)
         const params = new URLSearchParams(window.location.search);
         const token = params.get('token');
-        if (token) {
+        const quoteToken = params.get('quote');
+        if (token || quoteToken) {
           try {
-            const leadResp = await fetch('/api/booking-lead?token=' + encodeURIComponent(token));
+            const leadResp = await fetch('/api/booking-lead?' + (quoteToken ? 'quote=' + encodeURIComponent(quoteToken) : 'token=' + encodeURIComponent(token)));
             if (leadResp.ok) {
               leadData = await leadResp.json();
               if (leadData.customer || leadData.form) {
@@ -458,6 +459,10 @@
                 }
                 if (leadData.form?.thank_you_message) {
                   document.getElementById('lead-banner-message').textContent = leadData.form.thank_you_message;
+                }
+                if (leadData.from_quote) {
+                  document.getElementById('lead-banner-title').textContent = 'Book your in-home visit';
+                  document.getElementById('lead-banner-message').textContent = "We'll look at your cabinets, go over colors and details, and confirm your final price. There's nothing to pay today.";
                 }
               }
             }
