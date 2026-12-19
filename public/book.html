@@ -188,6 +188,20 @@
     let questions = [];
     let uploadedFiles = [];
     
+    // When embedded in an iframe, tell the page around it how tall the form is, so the
+    // iframe can grow to fit (no scroll bar inside the box). Pages that don't listen ignore it.
+    (function reportHeight() {
+      if (window.parent === window) return;
+      let last = 0;
+      const send = () => {
+        const h = Math.ceil(document.documentElement.scrollHeight);
+        if (h && Math.abs(h - last) > 4) { last = h; window.parent.postMessage({ type: 'hcd-form-height', height: h }, '*'); }
+      };
+      if ('ResizeObserver' in window) new ResizeObserver(send).observe(document.body);
+      window.addEventListener('load', send);
+      setInterval(send, 1000);
+    })();
+
     async function init() {
       const slug = window.location.pathname.split('/').pop() || 'default';
       
@@ -453,7 +467,11 @@
 
         // Scheduling is turned off: send the visitor to the marketing thank-you page
         // so Google Analytics can count the booking. No customer data goes in the URL.
-        const thankYouUrl = 'https://www.homesteadcabinetdesign.com/thank-you/';
+        // A form can send its visitors to its own thank-you page (Form Settings → Redirect URL),
+        // e.g. a separate page for ad leads so Google Ads can count them on their own.
+        let thankYouUrl = 'https://www.homesteadcabinetdesign.com/thank-you/';
+        const ownUrl = (formConfig && formConfig.thank_you_redirect_url || '').trim();
+        if (/^https:\/\//i.test(ownUrl)) thankYouUrl = ownUrl;
         if (window.top !== window.self) {
           window.top.location.href = thankYouUrl;
         } else {
