@@ -311,6 +311,9 @@
                     <div class="form-group" id="calc-estimate-box" style="display:none;">
                       <label class="form-label">Price range, plus or minus ($)</label>
                       <input type="number" id="calc-estimate-range" class="form-input" min="0" step="50" placeholder="500" style="max-width: 160px;">
+                      <label class="form-label" style="margin-top: var(--space-sm);">When they request a consultation, move the deal to</label>
+                      <select id="calc-estimate-stage" class="form-input"></select>
+                      <div class="calc-note">The deal keeps its tags. Leave on "Don't move it" to keep the deal where it is.</div>
                     </div>
                     <div class="toggle-row" style="margin-top: var(--space-sm);">
                       <span class="toggle-label"><strong>One line item</strong> on the quote at the total price, worded from the customer's answers (instead of one line per formula line)</span>
@@ -606,6 +609,7 @@
       $('#calc-estimate').checked = currentForm.calculator?.estimate?.enabled === true;
       $('#calc-estimate-range').value = currentForm.calculator?.estimate?.range ?? 500;
       $('#calc-estimate-box').style.display = $('#calc-estimate').checked ? 'block' : 'none';
+      $('#calc-estimate-stage').innerHTML = '<option value="">— Don\'t move it —</option>' + stageOptionsHtml(currentForm.calculator?.estimate?.request_stage || '');
 
       updateEmbedCodes();
       renderQuestions();
@@ -652,7 +656,7 @@
           email_quote: $('#calc-create-quote').checked && $('#calc-email-quote').checked,
           quote_title: $('#calc-quote-title').value.trim() || null,
           single_line: { ...singleLine, enabled: $('#calc-single-line').checked },
-          estimate: { enabled: $('#calc-estimate').checked, range: Math.max(0, parseFloat($('#calc-estimate-range').value) || 0) }
+          estimate: { enabled: $('#calc-estimate').checked, range: Math.max(0, parseFloat($('#calc-estimate-range').value) || 0), request_stage: $('#calc-estimate-stage').value || null }
         },
         updated_at: new Date().toISOString()
       };
@@ -1197,6 +1201,9 @@
     }
 
     function renderStageSelect(selected) {
+      $('#form-stage').innerHTML = stageOptionsHtml(selected);
+    }
+    function stageOptionsHtml(selected) {
       const opt = st => `<option value="${escapeHtml(st.stage_id)}"${st.stage_id === selected ? ' selected' : ''}>${escapeHtml(st.label || st.stage_id)}</option>`;
       let html = '';
       if (pipelineList.length > 1) {
@@ -1211,7 +1218,7 @@
       if (selected && !stageList.some(st => st.stage_id === selected)) {
         html = `<option value="${escapeHtml(selected)}" selected>${escapeHtml(selected)} (stage not found)</option>` + html;
       }
-      $('#form-stage').innerHTML = html;
+      return html;
     }
 
     function itemOptions(selected) {

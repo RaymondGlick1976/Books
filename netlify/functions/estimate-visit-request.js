@@ -34,6 +34,34 @@ exports.handler = async (event) => {
     const internal = `${quote.internal_notes ? quote.internal_notes + '\n\n' : ''}${MARKER} on ${when}.${cleanNote ? '\nTheir note: ' + cleanNote : ''}`;
     await supabase.from('quotes').update({ internal_notes: internal, updated_at: new Date().toISOString() }).eq('id', quote.id);
 
+    // Move the deal to the stage the booking form picked for consultation requests
+    // (Booking Forms → calculator → "When they request a consultation, move the deal to").
+    // The deal row keeps its tags; the form's lead tags are added back in case any were removed.
+    let movedTo = null;
+    try {
+      const { data: deal } = await supabase.from('jobs').select('id, stage, tags').eq('quote_id', quote.id).limit(1).maybeSingle();
+      if (deal) {
+        const { data: sub } = await supabase.from('booking_submissions').select('form_id').eq('deal_id', deal.id).limit(1).maybeSingle();
+        const { data: form } = sub && sub.form_id
+          ? await supabase.from('booking_forms').select('calculator, lead_tags').eq('id', sub.form_id).maybeSingle()
+          : { data: null };
+        const target = form && form.calculator && form.calculator.estimate && form.calculator.estimate.request_stage;
+        if (target && target !== deal.stage) {
+          const { data: stage } = await supabase.from('job_stages').select('stage_id, label').eq('stage_id', target).maybeSingle();
+          if (stage) {
+            const update = { stage: stage.stage_id, updated_at: new Date().toISOString() };
+            const formTags = Array.isArray(form.lead_tags) ? form.lead_tags : [];
+            if (formTags.length) update.tags = [...new Set([...(Array.isArray(deal.tags) ? deal.tags : []), ...formTags])];
+            const { error: moveErr } = await supabase.from('jobs').update(update).eq('id', deal.id);
+            if (moveErr) throw moveErr;
+            movedTo = stage.label || stage.stage_id;
+          }
+        }
+      }
+    } catch (moveErr) {
+      console.error('[estimate-visit-request] could not move the deal:', moveErr);
+    }
+
     // Email the office
     const [{ data: companySettings }] = await Promise.all([
       supabase.from('settings').select('value').eq('key', 'company').maybeSingle()
@@ -59,6 +87,7 @@ exports.handler = async (event) => {
     if (c.address) body += `Address: ${c.address}${c.city ? ', ' + c.city : ''}${c.state ? ', ' + c.state : ''} ${c.zip || ''}\n`;
     if (cleanNote) body += `\n=== Their note ===\n${cleanNote}\n`;
     body += `\n=== Estimate ===\nQuote: ${quoteLabel}${quote.title ? ' - ' + quote.title : ''}\nEstimate: ${range}\n`;
+    if (movedTo) body += `\nThe deal was moved to "${movedTo}".\n`;
     body += `\nRequested: ${when}\n\n---\nView the quote: ${siteUrl}/admin/quote-detail.html?id=${quote.id}`;
 
     let status = 'sent', emailError = null;
