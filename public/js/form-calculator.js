@@ -106,5 +106,17 @@
     return { title: title.charAt(0).toUpperCase() + title.slice(1), details };
   }
 
-  return { parseNumber, questionValue, evaluate, hasFormula, fillTemplate, singleLineText };
+  // Default email for estimates (calculator.estimate.email_subject / email_body override it).
+  // Same {{variables}} as the quote email template.
+  const ESTIMATE_EMAIL_SUBJECT = 'Your estimate: {{quote_title}}';
+  const ESTIMATE_EMAIL_BODY = [
+    'Hi {{first_name}},',
+    'Thanks for using our online quote! Based on your answers, your estimate is {{total}}.',
+    "This is an estimate, not a final price. Every kitchen is a little different, so the next step is a free in-home consultation. We'll look at your cabinets, go over colors and details, and then send your final quote.",
+    'Click "View Estimate" below to see the details, then click "Request My In-Home Consultation" and we\'ll reach out to set up a time. There\'s nothing to pay today.',
+    'Questions? Just reply to this email.',
+    'Thanks,\n{{company_name}}'
+  ].join('\n\n');
+
+  return { parseNumber, questionValue, evaluate, hasFormula, fillTemplate, singleLineText, ESTIMATE_EMAIL_SUBJECT, ESTIMATE_EMAIL_BODY };
 });

@@ -314,6 +314,11 @@
                       <label class="form-label" style="margin-top: var(--space-sm);">When they request a consultation, move the deal to</label>
                       <select id="calc-estimate-stage" class="form-input"></select>
                       <div class="calc-note">The deal keeps its tags. Leave on "Don't move it" to keep the deal where it is.</div>
+                      <label class="form-label" style="margin-top: var(--space-sm);">Estimate email subject</label>
+                      <input type="text" id="calc-estimate-subject" class="form-input">
+                      <label class="form-label" style="margin-top: var(--space-sm);">Estimate email message</label>
+                      <textarea id="calc-estimate-body" class="form-input" rows="10"></textarea>
+                      <div class="calc-note">Sent instead of your regular quote email for these estimates. Leave a blank line between paragraphs. You can use {{first_name}}, {{customer_name}}, {{company_name}}, {{quote_title}}, {{quote_number}} and {{total}} (the price range). The estimate box and the View Estimate button are added below it automatically.</div>
                     </div>
                     <div class="toggle-row" style="margin-top: var(--space-sm);">
                       <span class="toggle-label"><strong>One line item</strong> on the quote at the total price, worded from the customer's answers (instead of one line per formula line)</span>
@@ -609,6 +614,8 @@
       $('#calc-estimate').checked = currentForm.calculator?.estimate?.enabled === true;
       $('#calc-estimate-range').value = currentForm.calculator?.estimate?.range ?? 500;
       $('#calc-estimate-box').style.display = $('#calc-estimate').checked ? 'block' : 'none';
+      $('#calc-estimate-subject').value = currentForm.calculator?.estimate?.email_subject || FormCalculator.ESTIMATE_EMAIL_SUBJECT;
+      $('#calc-estimate-body').value = currentForm.calculator?.estimate?.email_body || FormCalculator.ESTIMATE_EMAIL_BODY;
       $('#calc-estimate-stage').innerHTML = '<option value="">— Don\'t move it —</option>' + stageOptionsHtml(currentForm.calculator?.estimate?.request_stage || '');
 
       updateEmbedCodes();
@@ -656,7 +663,7 @@
           email_quote: $('#calc-create-quote').checked && $('#calc-email-quote').checked,
           quote_title: $('#calc-quote-title').value.trim() || null,
           single_line: { ...singleLine, enabled: $('#calc-single-line').checked },
-          estimate: { enabled: $('#calc-estimate').checked, range: Math.max(0, parseFloat($('#calc-estimate-range').value) || 0), request_stage: $('#calc-estimate-stage').value || null }
+          estimate: { enabled: $('#calc-estimate').checked, range: Math.max(0, parseFloat($('#calc-estimate-range').value) || 0), request_stage: $('#calc-estimate-stage').value || null, email_subject: $('#calc-estimate-subject').value.trim() || null, email_body: $('#calc-estimate-body').value.trim() || null }
         },
         updated_at: new Date().toISOString()
       };
