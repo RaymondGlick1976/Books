@@ -110,8 +110,28 @@ exports.handler = async (event) => {
     const defaultSubject = `Quote #{{quote_number}}: {{quote_title}}`;
     const defaultBody = `Hi {{first_name}},\n\nThank you for requesting a quote!`;
 
-    const templateSubject = template?.subject || defaultSubject;
-    const templateBody = template?.body || defaultBody;
+    let templateSubject = template?.subject || defaultSubject;
+    let templateBody = template?.body || defaultBody;
+
+    // Estimates (from the instant-quote form) get their own email: the form's estimate email if
+    // set (Booking Forms → calculator → Send as an estimate), else the built-in estimate email.
+    const isEstimate = quote.quote_type === 'ballpark';
+    if (isEstimate) {
+      const FormCalculator = require('../../public/js/form-calculator.js');
+      let est = null;
+      try {
+        const { data: deal } = await supabase.from('jobs').select('id').eq('quote_id', quote.id).limit(1).maybeSingle();
+        const { data: sub } = deal
+          ? await supabase.from('booking_submissions').select('form_id').eq('deal_id', deal.id).limit(1).maybeSingle()
+          : { data: null };
+        const { data: form } = sub && sub.form_id
+          ? await supabase.from('booking_forms').select('calculator').eq('id', sub.form_id).maybeSingle()
+          : { data: null };
+        est = (form && form.calculator && form.calculator.estimate) || null;
+      } catch (e) { console.error('Estimate email lookup failed:', e); }
+      templateSubject = (est && est.email_subject && est.email_subject.trim()) || FormCalculator.ESTIMATE_EMAIL_SUBJECT;
+      templateBody = (est && est.email_body && est.email_body.trim()) || FormCalculator.ESTIMATE_EMAIL_BODY;
+    }
 
     // Replace variables in template
     const firstName = customer.name?.split(' ')[0] || 'Customer';
@@ -161,13 +181,13 @@ exports.handler = async (event) => {
           
           <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin: 20px 0;">
             <h3 style="color: #38571a; margin-top: 0;">${quote.title}</h3>
-            <p style="color: #475569; margin: 5px 0;"><strong>Quote #:</strong> ${quote.quote_number}</p>
-            <p style="color: #475569; margin: 5px 0;"><strong>Total:</strong> <span style="color: #38571a; font-size: 18px; font-weight: bold;">${totalDisplay}</span></p>
+            <p style="color: #475569; margin: 5px 0;"><strong>${isEstimate ? 'Estimate' : 'Quote'} #:</strong> ${quote.quote_number}</p>
+            <p style="color: #475569; margin: 5px 0;"><strong>${isEstimate ? 'Estimated price' : 'Total'}:</strong> <span style="color: #38571a; font-size: 18px; font-weight: bold;">${totalDisplay}</span></p>
             ${quote.expires_at ? `<p style="color: #94a3b8; margin: 5px 0; font-size: 14px;">Valid until: ${new Date(quote.expires_at).toLocaleDateString()}</p>` : ''}
           </div>
           
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${directLink}" style="background: #38571a; color: white; padding: 15px 30px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View Quote</a>
+            <a href="${directLink}" style="background: #38571a; color: white; padding: 15px 30px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">${isEstimate ? 'View Estimate' : 'View Quote'}</a>
           </div>
           
           <div style="background: #eaf2dc; border-radius: 8px; padding: 15px; margin: 20px 0;">
@@ -180,7 +200,7 @@ exports.handler = async (event) => {
           </div>
           
           <p style="color: #94a3b8; font-size: 14px;">
-            This link is unique to your quote and doesn't require a login.
+            This link is unique to your ${isEstimate ? 'estimate' : 'quote'} and doesn't require a login.
           </p>
           
           <div style="border-top: 1px solid #e2e8f0; margin-top: 20px; padding-top: 20px;">
@@ -222,7 +242,7 @@ exports.handler = async (event) => {
     // Log the sent email
     try {
       await supabase.from('email_logs').insert({
-        template_id: template?.id || null,
+        template_id: isEstimate ? null : (template?.id || null),
         customer_id: customer.id,
         to_email: customer.email,
         subject: emailSubject,
