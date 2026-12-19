@@ -304,6 +304,29 @@
                       <input type="text" id="calc-quote-title" class="form-input" placeholder="e.g. Cabinet Refinishing Quote">
                     </div>
                     <p class="calc-note">Each line becomes one quote line at its calculated amount, using the Library item you pick on the line (name, description, photo); lines that come to $0 are left off. Tax rate, deposit, valid days and terms come from Settings → Quotes.</p>
+                    <div class="toggle-row" style="margin-top: var(--space-sm);">
+                      <span class="toggle-label"><strong>Send as an estimate</strong>: show a price range and a "Request My In-Home Consultation" button instead of Accept &amp; Pay (you get an email and set up the time by phone or email). After the visit, edit and save the quote and it becomes a regular quote they can accept.</span>
+                      <label class="toggle-switch"><input type="checkbox" id="calc-estimate" onchange="$('#calc-estimate-box').style.display = this.checked ? 'block' : 'none'"><span class="toggle-slider"></span></label>
+                    </div>
+                    <div class="form-group" id="calc-estimate-box" style="display:none;">
+                      <label class="form-label">Price range, plus or minus ($)</label>
+                      <input type="number" id="calc-estimate-range" class="form-input" min="0" step="50" placeholder="500" style="max-width: 160px;">
+                      <label class="form-label" style="margin-top: var(--space-sm);">When they request a consultation, move the deal to</label>
+                      <select id="calc-estimate-stage" class="form-input"></select>
+                      <div class="calc-note">The deal keeps its tags. Leave on "Don't move it" to keep the deal where it is.</div>
+                    </div>
+                    <div class="toggle-row" style="margin-top: var(--space-sm);">
+                      <span class="toggle-label"><strong>One line item</strong> on the quote at the total price, worded from the customer's answers (instead of one line per formula line)</span>
+                      <label class="toggle-switch"><input type="checkbox" id="calc-single-line" onchange="renderSingleLine()"><span class="toggle-slider"></span></label>
+                    </div>
+                    <div id="calc-single-box" style="display:none;">
+                      <div class="form-group" style="margin-top: var(--space-sm);">
+                        <label class="form-label">Pick the wording by the answer to</label>
+                        <select id="calc-single-q" class="form-input" onchange="setSingleQuestion(this.value)"></select>
+                      </div>
+                      <div id="calc-single-variants"></div>
+                      <p class="calc-note" id="calc-single-help"></p>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -448,6 +471,7 @@
     let forms = [];
     let currentForm = null;
     let questions = [];
+    let singleLine = { enabled: false, question: null, variants: {}, fallback: {} };
     let calcLines = [];
     let libraryItems = [];
     let stageList = [], pipelineList = [];
@@ -578,10 +602,19 @@
       $('#calc-create-quote').checked = currentForm.calculator?.create_quote === true;
       $('#calc-email-quote').checked = currentForm.calculator?.email_quote === true;
       $('#calc-quote-title').value = currentForm.calculator?.quote_title || '';
+      singleLine = JSON.parse(JSON.stringify(currentForm.calculator?.single_line || { enabled: false, question: null, variants: {}, fallback: {} }));
+      singleLine.variants = singleLine.variants || {};
+      singleLine.fallback = singleLine.fallback || {};
+      $('#calc-single-line').checked = singleLine.enabled === true;
+      $('#calc-estimate').checked = currentForm.calculator?.estimate?.enabled === true;
+      $('#calc-estimate-range').value = currentForm.calculator?.estimate?.range ?? 500;
+      $('#calc-estimate-box').style.display = $('#calc-estimate').checked ? 'block' : 'none';
+      $('#calc-estimate-stage').innerHTML = '<option value="">— Don\'t move it —</option>' + stageOptionsHtml(currentForm.calculator?.estimate?.request_stage || '');
 
       updateEmbedCodes();
       renderQuestions();
       renderCalcLines();
+      renderSingleLine();
       updatePreview();
       
       $('#builder-title').textContent = `Edit: ${currentForm.name}`;
@@ -621,7 +654,9 @@
           lines: calcLines,
           create_quote: $('#calc-create-quote').checked,
           email_quote: $('#calc-create-quote').checked && $('#calc-email-quote').checked,
-          quote_title: $('#calc-quote-title').value.trim() || null
+          quote_title: $('#calc-quote-title').value.trim() || null,
+          single_line: { ...singleLine, enabled: $('#calc-single-line').checked },
+          estimate: { enabled: $('#calc-estimate').checked, range: Math.max(0, parseFloat($('#calc-estimate-range').value) || 0), request_stage: $('#calc-estimate-stage').value || null }
         },
         updated_at: new Date().toISOString()
       };
@@ -728,10 +763,11 @@
           idMap[originalQuestions[i].id] = newQ.id;
         }
         if (original.calculator?.lines?.length) {
-          const calc = { lines: original.calculator.lines.map(l => ({
+          const calc = { ...original.calculator, lines: original.calculator.lines.map(l => ({
             ...l,
             factors: (l.factors || []).map(f => f.source === 'number' ? f : { ...f, source: idMap[f.source] || f.source })
           })) };
+          if (calc.single_line?.question) calc.single_line = { ...calc.single_line, question: idMap[calc.single_line.question] || calc.single_line.question };
           await supabase.from('booking_forms').update({ calculator: calc }).eq('id', inserted.id);
         }
 
@@ -903,7 +939,7 @@
         
         closeQuestionModal();
         renderQuestions();
-        renderCalcLines();
+        renderCalcLines(); renderSingleLine();
         updatePreview();
         showToast('Question saved', 'success');
       } catch (err) {
@@ -919,7 +955,7 @@
         await supabase.from('booking_form_questions').delete().eq('id', id);
         questions = questions.filter(q => q.id !== id);
         renderQuestions();
-        renderCalcLines();
+        renderCalcLines(); renderSingleLine();
         updatePreview();
       } catch (err) {
         showToast('Failed to delete', 'error');
@@ -1065,10 +1101,17 @@
           <span>${l.op === '-' ? '− ' : ''}${escapeHtml(l.label || 'Line ' + (i + 1))}: ${l.parts.map(p => escapeHtml(String(p.value))).join(' × ') || '—'}</span>
           <span>${formatCurrency(l.amount)}</span>
         </div>`).join('');
+      const sl = FormCalculator.singleLineText({ single_line: { ...singleLine, enabled: $('#calc-single-line').checked } }, questions, previewAnswers());
+      const slHtml = sl && sl.title ? `
+        <div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--color-border);">
+          <div style="font-size:0.75rem;color:var(--color-text-muted);">Quote line the customer will see:</div>
+          <div><strong>${escapeHtml(sl.title)}</strong> — ${formatCurrency(r.total)}</div>
+          ${sl.details ? `<div class="text-sm text-muted">${escapeHtml(sl.details)}</div>` : ''}
+        </div>` : '';
       box.innerHTML = `
         <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.04em;color:var(--color-text-muted);font-weight:600;">Internal estimate — test only, not shown to customers</div>
         <div class="preview-estimate-total">${formatCurrency(r.total)}</div>
-        ${lines}`;
+        ${lines}${slHtml}`;
       box.style.display = 'block';
     }
 
@@ -1120,7 +1163,47 @@
       updateEstimate();
     }
 
+    // One quote line, worded from the answers
+    function renderSingleLine() {
+      const on = $('#calc-single-line').checked;
+      $('#calc-single-box').style.display = on ? 'block' : 'none';
+      const choiceQs = questions.filter(q => q.field_type === 'dropdown' || q.field_type === 'radio');
+      if (on && !singleLine.question && choiceQs[0]) singleLine.question = choiceQs[0].id;
+      let opts = '<option value="">— Same wording for every answer —</option>' + choiceQs.map(q =>
+        `<option value="${q.id}"${singleLine.question === q.id ? ' selected' : ''}>${escapeHtml(q.prompt)}</option>`).join('');
+      if (singleLine.question && !choiceQs.some(q => q.id === singleLine.question)) opts += `<option value="${singleLine.question}" selected>(deleted question)</option>`;
+      $('#calc-single-q').innerHTML = opts;
+      const q = questions.find(x => x.id === singleLine.question);
+      const block = (label, key, v) => `
+        <div class="calc-line">
+          <div class="text-sm" style="font-weight:600;margin-bottom:6px;">${label}</div>
+          <input type="text" class="form-input" style="margin-bottom:6px;" placeholder="Line title, e.g. Refinish {Q1:short} cabinets" value="${escapeHtml(v.title || '')}" oninput="setSingleText(${key}, 'title', this.value)">
+          <textarea class="form-input" rows="3" placeholder="Short description the customer sees under the title" oninput="setSingleText(${key}, 'details', this.value)">${escapeHtml(v.details || '')}</textarea>
+        </div>`;
+      let html = '';
+      (q?.choices || []).forEach((c, i) => { html += block('When the answer is “' + escapeHtml(c) + '”', i, singleLine.variants[c] || {}); });
+      html += block(q ? 'Any other answer' : 'Wording', -1, singleLine.fallback || {});
+      $('#calc-single-variants').innerHTML = html;
+      $('#calc-single-help').innerHTML = 'Insert an answer with {Q#}; {Q#:short} gives its last word in lower case (“Stained or Natural Oak” → “oak”). Questions: ' +
+        questions.map((x, i) => `<strong>Q${i + 1}</strong> ${escapeHtml(x.prompt)}`).join(' · ') +
+        '. The line is priced at the calculator total; the line-by-line math stays in the quote\'s internal notes. Click answers in the preview to see the wording.';
+      updateEstimate();
+    }
+    function setSingleQuestion(id) { singleLine.question = id || null; renderSingleLine(); }
+    function setSingleText(i, field, value) {
+      if (i < 0) { singleLine.fallback = { ...(singleLine.fallback || {}), [field]: value }; }
+      else {
+        const c = (questions.find(x => x.id === singleLine.question)?.choices || [])[i];
+        if (c === undefined) return;
+        singleLine.variants[c] = { ...(singleLine.variants[c] || {}), [field]: value };
+      }
+      updateEstimate();
+    }
+
     function renderStageSelect(selected) {
+      $('#form-stage').innerHTML = stageOptionsHtml(selected);
+    }
+    function stageOptionsHtml(selected) {
       const opt = st => `<option value="${escapeHtml(st.stage_id)}"${st.stage_id === selected ? ' selected' : ''}>${escapeHtml(st.label || st.stage_id)}</option>`;
       let html = '';
       if (pipelineList.length > 1) {
@@ -1135,7 +1218,7 @@
       if (selected && !stageList.some(st => st.stage_id === selected)) {
         html = `<option value="${escapeHtml(selected)}" selected>${escapeHtml(selected)} (stage not found)</option>` + html;
       }
-      $('#form-stage').innerHTML = html;
+      return html;
     }
 
     function itemOptions(selected) {

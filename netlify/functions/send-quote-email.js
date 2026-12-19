@@ -242,8 +242,9 @@ exports.handler = async (event) => {
       console.error('Failed to update quote status:', updateError);
     }
 
-    // Advance deal to "Quote Sent" stage
-    try {
+    // Advance deal to "Quote Sent" stage. Estimates (from the online instant-quote form) leave the
+    // deal in the stage the form put it in, so new leads stay visible until the in-home visit.
+    if (quote.quote_type !== 'ballpark') try {
       await advanceDealStage(supabase, { quoteId, customerId: customer.id, targetStageId: AUTOMATION_KEYS.QUOTE_SENT });
     } catch (stageErr) {
       console.error('Stage advance failed (non-blocking):', stageErr);

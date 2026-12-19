@@ -5,6 +5,10 @@
 // Each calculator line becomes one quote line: the linked Library item's name,
 // description and photo (or the line label), qty 1, price = the line's amount.
 // Lines that come to $0 are left off. The math is kept in the quote's internal notes.
+// With calculator.single_line on, the quote gets one line instead: wording picked by the
+// customer's answers (e.g. "Refinish oak cabinets" + a short description), price = the total.
+// With calculator.estimate on, the quote is an estimate (quote_type 'ballpark'): a price range of
+// ± estimate.range, and the customer page offers "Request My In-Home Consultation" instead of Accept & Pay.
 const FormCalculator = require('../../public/js/form-calculator.js');
 
 const money = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n || 0);
@@ -16,8 +20,9 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
 
     const { data: questions } = await supabase
       .from('booking_form_questions')
-      .select('id, prompt, field_type, choice_values')
-      .eq('form_id', form.id);
+      .select('id, prompt, field_type, choice_values, sort_order')
+      .eq('form_id', form.id)
+      .order('sort_order');
     const result = FormCalculator.evaluate(calc, questions || [], answers || {});
     const lines = result.lines.filter(l => Math.round(l.amount * 100) !== 0);
     if (!lines.length) return null;
@@ -40,7 +45,7 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
     const validDays = parseInt(qset.default_valid_days) || 30;
     const deposit = Number.isFinite(Number(qset.default_deposit)) ? Number(qset.default_deposit) : 50;
 
-    const lineRows = lines.map((l, i) => {
+    let lineRows = lines.map((l, i) => {
       const item = l.item_id ? items[l.item_id] : null;
       const amount = Math.round((l.op === '-' ? -l.amount : l.amount) * 100) / 100;
       return {
@@ -61,10 +66,46 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
         base_price: amount
       };
     });
-    const subtotal = Math.round(lineRows.reduce((s, r) => s + r.line_total, 0) * 100) / 100;
-    const taxable = lineRows.filter(r => r.is_taxable).reduce((s, r) => s + r.line_total, 0);
-    const taxAmount = Math.round(Math.max(0, taxable) * taxRate * 100) / 100;
-    const total = Math.round((subtotal + taxAmount) * 100) / 100;
+    const single = FormCalculator.singleLineText(calc, questions || [], answers || {});
+    if (single && single.title) {
+      const amount = Math.round(lineRows.reduce((s, r) => s + r.line_total, 0) * 100) / 100;
+      lineRows = [{
+        catalog_item_id: null,
+        description: single.title,
+        details: single.details || null,
+        quantity: 1,
+        unit_price: amount,
+        line_total: amount,
+        line_total_low: amount,
+        line_total_high: amount,
+        is_range_pricing: false,
+        photo_url: null,
+        is_optional: false,
+        is_taxable: lineRows.some(r => r.is_taxable),
+        sort_order: 0,
+        attribute_selections: [],
+        base_price: amount
+      }];
+    }
+    // Estimate mode: show a price range (± the set amount, on the first line) and let the customer
+    // request an in-home consultation instead of accepting/paying. Saved as quote_type 'ballpark'.
+    const est = calc.estimate && calc.estimate.enabled ? calc.estimate : null;
+    if (est) {
+      const spread = Math.max(0, Number(est.range) || 0);
+      const r = lineRows[0];
+      r.is_range_pricing = spread > 0;
+      r.line_total_low = Math.max(0, Math.round((r.line_total - spread) * 100) / 100);
+      r.line_total_high = Math.round((r.line_total + spread) * 100) / 100;
+    }
+    const round2 = (n) => Math.round(n * 100) / 100;
+    const sum = (key, onlyTaxable) => lineRows.filter(r => !onlyTaxable || r.is_taxable).reduce((s, r) => s + r[key], 0);
+    const subtotal = round2(sum('line_total'));
+    const subtotalLow = round2(sum('line_total_low'));
+    const subtotalHigh = round2(sum('line_total_high'));
+    const taxAmount = round2(Math.max(0, sum('line_total', true)) * taxRate);
+    const total = round2(subtotal + taxAmount);
+    const totalLow = round2(subtotalLow + Math.max(0, sum('line_total_low', true)) * taxRate);
+    const totalHigh = round2(subtotalHigh + Math.max(0, sum('line_total_high', true)) * taxRate);
 
     const schedule = [{ name: 'Deposit', due_description: 'Due upon acceptance', amount_type: 'percentage', amount_value: deposit }];
     if (deposit < 100) schedule.push({ name: 'Balance', due_description: 'Due upon completion', amount_type: 'percentage', amount_value: 100 - deposit });
@@ -80,7 +121,7 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
       customer_id: customerId,
       title: calc.quote_title || form.header_title || form.name || 'Quote',
       status: 'draft',
-      quote_type: 'final',
+      quote_type: est ? 'ballpark' : 'final',
       valid_days: validDays,
       expires_at: new Date(Date.now() + validDays * 86400000).toISOString(),
       deposit_type: 'percentage',
@@ -89,9 +130,9 @@ async function createQuoteFromForm(supabase, { form, customerId, deal, answers, 
       terms_and_conditions: (terms && terms.value && terms.value.quote) || null,
       internal_notes: `Created automatically from the "${form.name}" booking form calculator for ${customerName || 'the customer'}.\n\n${math}\n\nCalculator total: ${money(result.total)}`,
       tax_rate: taxRate,
-      subtotal, subtotal_low: subtotal, subtotal_high: subtotal,
+      subtotal, subtotal_low: subtotalLow, subtotal_high: subtotalHigh,
       tax_amount: taxAmount,
-      total, total_low: total, total_high: total,
+      total, total_low: totalLow, total_high: totalHigh,
       packages_enabled: false
     }]).select().single();
     if (qErr) throw qErr;
